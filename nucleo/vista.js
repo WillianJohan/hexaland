@@ -4,8 +4,8 @@
 const d1 = (v) => Math.round(v * 100) / 100 + 0; // o + 0 troca -0 por 0
 const TIPOS = ['soldado', 'arqueiro', 'javali', 'catapulta'];
 export const tipoDaTropa = (n) => TIPOS[n];
-export const BIT = { andando: 1, batendo: 2, gelo: 4, escudo: 8, lento: 16, furia: 32 };
-const bits = (e, tempo) => (e.andando ? 1 : 0) | (tempo - e.golpe < 0.25 ? 2 : 0) | (e.gelo > 0 ? 4 : 0) | (e.escudo > 0 ? 8 : 0) | (e.lento > 0 ? 16 : 0) | (e.furia > 0 ? 32 : 0);
+export const BIT = { andando: 1, batendo: 2, gelo: 4, escudo: 8, lento: 16, furia: 32, oculto: 64, giro: 128 };
+const bits = (e, tempo) => (e.andando ? 1 : 0) | (tempo - e.golpe < 0.25 ? 2 : 0) | (e.gelo > 0 ? 4 : 0) | (e.escudo > 0 ? 8 : 0) | (e.lento > 0 ? 16 : 0) | (e.furia > 0 ? 32 : 0) | (e.oculto ? 64 : 0) | (e.giro > 0 ? 128 : 0);
 
 // o evento interessa a quem o viu acontecer, a quem ele é endereçado ou a todos
 function interessa(mundo, j, e) {
@@ -20,7 +20,7 @@ export function montarVista(mundo, id, eventos = []) {
   const j = mundo.jogador(id);
   const { grade } = mundo.mapa;
   const { visivel } = j.visao;
-  const ve = (e) => e.dono === id || visivel[grade.em(e.x, e.z)];
+  const ve = (e) => e.dono === id || (!e.oculto && visivel[grade.em(e.x, e.z)]);
   const { h } = j;
   const vista = {
     t: d1(mundo.tempo),
@@ -29,12 +29,12 @@ export function montarVista(mundo, id, eventos = []) {
       rec: h.recargas.map(d1), morto: j.fora ? -1 : d1(h.morto), tarefa: h.tarefa ? h.tarefa.i : -1, fora: j.fora ? 1 : 0,
     },
     h: [], u: [], minas: mundo.minas.filter((m) => m.dono === id).map((m) => [d1(m.x), d1(m.z)]),
-    predios: j.visao.predios, bandeiras: j.visao.bandeiras, visivel, versao: j.visao.versao,
+    predios: j.visao.predios, bandeiras: j.visao.bandeiras, coisas: j.visao.coisas, visivel, versao: j.visao.versao,
     fora: mundo.jogadores.filter((o) => o.fora).map((o) => o.id), fim: null, ev: eventos,
   };
   for (const o of mundo.jogadores) {
     const e = o.h;
-    if (!e.morto && ve(e)) vista.h.push([e.id, o.id, d1(e.x), d1(e.z), d1(e.rumo), d1(e.vida / e.vidaMax), bits(e, mundo.tempo), e.nivel]);
+    if (!e.morto && ve(e)) vista.h.push([e.id, o.id, d1(e.x), d1(e.z), d1(e.rumo), d1(e.vida / e.vidaMax), bits(e, mundo.tempo), e.nivel, Math.max(1, Math.ceil(e.vida)), e.vidaMax]);
   }
   for (const u of mundo.tropas) if (ve(u)) vista.u.push([u.id, TIPOS.indexOf(u.tipo), u.dono, d1(u.x), d1(u.z), d1(u.rumo), d1(Math.max(0, u.vida / u.vidaMax)), bits(u, mundo.tempo)]);
   if (mundo.fim) vista.fim = { ...mundo.fim, numeros: mundo.jogadores.map((o) => ({ id: o.id, nivel: o.h.nivel, ...o.numeros })) };

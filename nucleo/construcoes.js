@@ -17,6 +17,7 @@ export function criarNexo(mundo, dono, i) {
   mundo.predios.push(c);
   mundo.predioEm[i] = c;
   mundo.solidos[i] = NEXO.raio;
+  mundo.versaoChao++;
   return c;
 }
 
@@ -24,7 +25,7 @@ export function criarNexo(mundo, dono, i) {
 export function impedimento(mundo, j, tipo, i) {
   const f = CONSTRUCOES[tipo];
   if (!f || !Number.isInteger(i) || !mundo.mapa.tiles[i]) return 'invalido';
-  if (mundo.predioEm[i]) return 'ocupado';
+  if (mundo.predioEm[i] || mundo.coisaEm[i]) return 'ocupado';
   if (!f.em.includes(NOME_TILE[mundo.mapa.tiles[i]])) return 'chao';
   if (mundo.donoDoTile(i) !== j.id) return 'terreno';
   if (!podePagar(j.rec, f.custo)) return 'recursos';
@@ -45,6 +46,7 @@ export function construir(mundo, j, tipo, i) {
   mundo.predios.push(c);
   mundo.predioEm[i] = c;
   mundo.solidos[i] = RAIO_PREDIO;
+  mundo.versaoChao++;
   // quem estava em cima sai de lado
   for (const e of [...mundo.jogadores.map((o) => o.h), ...mundo.tropas]) if (Math.hypot(e.x - c.x, e.z - c.z) < 2) soltar(e, mundo.mapa, mundo.solidos);
   j.numeros.obras++;
@@ -143,6 +145,7 @@ export function passoPredio(mundo, c, dt) {
 
 export function cairPredio(mundo, c) {
   mundo.predioEm[c.i] = null;
+  mundo.versaoChao++;
   mundo.solidos[c.i] = RAIO_SOLIDO[mundo.mapa.tiles[c.i]];
   avisar(mundo, { e: 'caiu', x: c.x, z: c.z, tipo: c.tipo, dono: c.dono, por: c.ultimo });
   // tropa sem quartel continua com a última ordem, mas ninguém mais repõe

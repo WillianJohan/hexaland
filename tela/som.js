@@ -9,7 +9,7 @@ export function criarSom() {
   let mesa = null;
   let i = null;
   let musica = null;
-  let ligado = ler('som', true);
+  const ligado = { musica: ler('musica', ler('som', true)), efeitos: ler('efeitos', ler('som', true)) };
   let querida = 'menu';
   let foco = { x: 0, z: 0 };
   const ultimos = new Map();
@@ -19,12 +19,13 @@ export function criarSom() {
       const Contexto = globalThis.AudioContext ?? globalThis.webkitAudioContext;
       if (!Contexto) return;
       ctx = new Contexto({ latencyHint: 'interactive' });
-      mesa = criarMesa(ctx, ligado);
+      mesa = criarMesa(ctx);
+      mesa.ligar(ligado.musica, ligado.efeitos);
       i = criarInstrumentos(ctx);
       i.porta = mesa.barras.avisos;
       musica = criarMusica(i, mesa);
       if (querida) musica.pedir(querida);
-      setInterval(() => { if (!document.hidden && ligado) musica.agendar(); }, 60);
+      setInterval(() => { if (!document.hidden && ligado.musica) musica.agendar(); }, 60);
     }
     if (ctx.state !== 'running') ctx.resume().catch(() => {});
   }
@@ -33,7 +34,7 @@ export function criarSom() {
 
   // toca `fn` no lugar certo do mapa; longe some, e o mesmo som não se empilha
   function tocar(nome, fn, { x, z, barra = 'avisos', folga = 0.05 } = {}) {
-    if (!ctx || !ligado || ctx.state !== 'running' || i.vozes > 60) return;
+    if (!ctx || !ligado.efeitos || ctx.state !== 'running' || i.vozes > 60) return;
     const agora = ctx.currentTime;
     if (agora - (ultimos.get(nome) ?? -9) < folga) return;
     let porta = mesa.barras[barra];
@@ -87,6 +88,11 @@ export function criarSom() {
     tomou: () => { i.arpejo([60, 64, 67, 72], 0.08, { dur: 0.26, volume: 0.17, tipo: 'square', corte: 2100 }); i.arpejo([76, 79, 84], 0.09, { dur: 0.3, volume: 0.13, em: 0.34 }); },
     perdeu: () => i.arpejo([67, 63, 60, 55], 0.12, { dur: 0.22, volume: 0.17, tipo: 'square', corte: 1300 }),
     alarme: () => { for (let k = 0; k < 3; k++) i.tom(780, { para: 520, dur: 0.17, volume: 0.17, tipo: 'square', corte: 2000, em: k * 0.22 }); },
+    bau: () => i.arpejo([79, 83, 86, 91], 0.09, { dur: 0.3, volume: 0.12 }),
+    tesouro: () => { i.arpejo([67, 72, 76, 79, 84, 88], 0.06, { dur: 0.3, volume: 0.18, tipo: 'triangle' }); i.arpejo([91, 96], 0.1, { dur: 0.4, volume: 0.12, em: 0.38 }); },
+    saque: () => i.arpejo([76, 83], 0.05, { dur: 0.14, volume: 0.13 }),
+    entrou: () => i.arpejo([72, 79, 84], 0.06, { dur: 0.16, volume: 0.15, tipo: 'triangle' }),
+    pronta: () => i.sino(1320, { dur: 0.14, volume: 0.06 }),
     morri: () => i.arpejo([76, 72, 67, 60, 52], 0.09, { dur: 0.2, volume: 0.17, tipo: 'triangle' }),
     renasci: () => i.arpejo([60, 67, 72, 79], 0.06, { dur: 0.2, volume: 0.15, tipo: 'triangle' }),
     cortinaFecha: () => { for (let k = 0; k < 9; k++) i.tom(300 + k * 75, { dur: 0.05, volume: 0.09, tipo: 'square', corte: 1800, em: k * 0.045 }); },
@@ -108,8 +114,15 @@ export function criarSom() {
     ouvir(x, z) { foco = { x, z }; },
     musica(cena) { querida = cena; musica?.pedir(cena); },
     perigo(sim) { musica?.perigo(sim); },
-    get ligado() { return ligado; },
-    alternar() { ligado = !ligado; guardar('som', ligado); acordar(); mesa?.ligar(ligado); return ligado; },
+    ligado,
+    // sem dizer qual, vale para os dois
+    alternar(qual) {
+      const sim = qual ? !ligado[qual] : !(ligado.musica || ligado.efeitos);
+      for (const q of qual ? [qual] : ['musica', 'efeitos']) { ligado[q] = sim; guardar(q, sim); }
+      acordar();
+      mesa?.ligar(ligado.musica, ligado.efeitos);
+      return sim;
+    },
     // para os testes de tela
     estado: () => ({ ctx: ctx?.state, tema: musica?.tema(), vozes: i?.vozes }),
   };

@@ -5,6 +5,7 @@ import { dist, inimigoPerto, moveisPerto } from './combate.js';
 import { impedimento } from './construcoes.js';
 import { BANDEIRA, CONSTRUCOES, NIVEL_TRILHA, TRILHAS, custoMelhoria, heroiPorId, podePagar } from './dados.js';
 import { NOME_TILE } from './mapa.js';
+import { seguir } from './rota.js';
 
 // a ordem em que levanta a base; o que não couber (sem árvore no terreno, por exemplo) é pulado
 const PLANOS = [
@@ -13,7 +14,15 @@ const PLANOS = [
   ['serraria', 'pedreira', 'horta', 'torre', 'serraria', 'arqueria', 'horta', 'pedreira', 'quartel', 'horta', 'canhao', 'arqueria', 'oficina', 'horta', 'serraria', 'gelo', 'curral', 'horta', 'mirante', 'arqueria', 'quartel', 'horta', 'oficina'],
 ];
 
-const ir = (h, alvo, folga = 1) => { const d = dist(h, alvo); return d < folga ? { x: 0, z: 0 } : { x: (alvo.x - h.x) / d, z: (alvo.z - h.z) / d }; };
+// o bot decide o destino de vez em quando, mas contorna os obstáculos o tempo todo
+const ir = (h, alvo, folga = 1) => ({ alvo: { x: alvo.x, z: alvo.z }, folga });
+function guiar(mundo, j, b) {
+  const { h } = j;
+  if (!b.destino || h.tarefa || dist(h, b.destino.alvo) < b.destino.folga) { j.entrada = { x: 0, z: 0 }; return; }
+  const v = seguir(mundo, h, b.destino.alvo);
+  const d = dist(h, v) || 1;
+  j.entrada = { x: (v.x - h.x) / d, z: (v.z - h.z) / d };
+}
 
 function proximaObra(mundo, j, b) {
   const tenho = {};
@@ -36,7 +45,7 @@ function lugarPara(mundo, j, tipo) {
   mapa.area.forEach((area, k) => {
     if (mundo.donos[k] !== j.id) return;
     for (const i of area) {
-      if (mundo.predioEm[i] || !f.em.includes(NOME_TILE[mapa.tiles[i]])) continue;
+      if (mundo.predioEm[i] || mundo.coisaEm[i] || !f.em.includes(NOME_TILE[mapa.tiles[i]])) continue;
       const p = { x: mapa.grade.X[i], z: mapa.grade.Z[i] };
       let n = -dist(p, j.h) * 0.4 + mundo.sorte() * 4;
       if (f.familia === 'torre') n -= dist(p, rival) * 0.5 + (mundo.predios.some((c) => c.dono === j.id && CONSTRUCOES[c.tipo]?.familia === 'torre' && dist(c, p) < 7) ? 12 : 0);
@@ -111,7 +120,7 @@ function comandarTropas(mundo, j, b, perigo) {
 function guiarHeroi(mundo, j, b, perigo) {
   const { h } = j;
   const casa = mundo.nexoDe(j.id);
-  const parar = () => { j.entrada = { x: 0, z: 0 }; };
+  const parar = () => { b.destino = null; };
   if (h.morto) return parar();
   const f = heroiPorId(h.tipo);
   const vida = h.vida / h.vidaMax;
@@ -123,42 +132,46 @@ function guiarHeroi(mundo, j, b, perigo) {
     moveisPerto(mundo, h.x, h.z, 7, (e) => { if (e.dono !== j.id) perto += e.classe === 'h' ? 3 : 1; });
     const n = Math.floor(mundo.sorte() * 3);
     const { id } = f.habilidades[n];
-    const defesa = id === 'cura' || id === 'escudo';
+    const defesa = id === 'cura';
+    const casaPara = dist(h, casa) || 1;
     const pulo = id === 'rolar' || id === 'foguete';
-    if (defesa ? vida < 0.65 && perto : pulo ? b.fugindo && perto : perto >= 2 || dist(h, inimigo) < f.alcance) comandar(mundo, j.id, { c: 'habilidade', n });
+    if (defesa ? vida < 0.65 && perto : pulo ? b.fugindo && perto : perto >= 2 || dist(h, inimigo) < f.alcance) comandar(mundo, j.id, pulo ? { c: 'habilidade', n, x: ((casa.x - h.x) / casaPara) * 9, z: ((casa.z - h.z) / casaPara) * 9 } : { c: 'habilidade', n });
   }
-  if (b.fugindo) { h.tarefa = null; j.entrada = ir(h, casa, 4); return; }
+  if (b.fugindo) { h.tarefa = null; b.destino = ir(h, casa, 4); return; }
   if (h.tarefa) return parar();
-  if (perigo) { j.entrada = ir(h, perigo, f.alcance * 0.7); return; }
+  if (perigo) { b.destino = ir(h, perigo, f.alcance * 0.7); return; }
   // sozinho não entra em alcance de exército: recua para casa e volta depois
   let contra = 0;
   let favor = 1.5 * vida;
   moveisPerto(mundo, h.x, h.z, 13, (e) => { const k = e.classe === 'h' ? 2.5 * (e.vida / e.vidaMax) : 0.45; if (e === h) return; if (e.dono === j.id) favor += k; else contra += k; });
-  if (contra > favor * 1.6 + 1) { j.entrada = ir(h, casa, 4); return; }
+  if (contra > favor * 1.6 + 1) { b.destino = ir(h, casa, 4); return; }
+  const bau = mundo.coisas.filter((c) => c.tipo === 'bau' && dist(h, c) < 42).sort((x, y) => dist(h, x) - dist(h, y))[0];
+  if (bau && vida > 0.5) { b.destino = ir(h, bau, 2.4); return; }
   const tomar = mundo.bandeiras.filter((o) => o.dono !== j.id && !(b.evitar[o.n] > mundo.tempo)).sort((x, y) => dist(h, x) + dist(casa, x) * 0.6 + (x.dono ? 14 : 0) - dist(h, y) - dist(casa, y) * 0.6 - (y.dono ? 14 : 0))[0];
   // sem recurso para a próxima obra logo no começo: colhe um pouco à mão
   if (tomar && !(b.atacando && b.alvo && mundo.sorte() < 0.5)) {
     if (tomar !== b.meta) { b.meta = tomar; b.desde = mundo.tempo; }
     if (mundo.tempo - b.desde > 45) { b.evitar[tomar.n] = mundo.tempo + 60; b.meta = null; }
-    j.entrada = ir(h, tomar, BANDEIRA.circulo * 0.5);
+    b.destino = ir(h, tomar, BANDEIRA.circulo * 0.5);
     return;
   }
   if (b.atacando && b.alvo) {
     // vai com a tropa, um pouco atrás da linha de frente
     const linha = mundo.tropas.filter((u) => u.dono === j.id && u.partiu).sort((x, y) => dist(x, b.alvo) - dist(y, b.alvo))[2];
-    if (linha) { j.entrada = ir(h, linha, 3); return; }
+    if (linha) { b.destino = ir(h, linha, 3); return; }
   }
-  j.entrada = ir(h, casa, 6);
+  b.destino = ir(h, casa, 6);
 }
 
 export function passoBot(mundo, j, dt) {
   const b = (j.mente ??= { espera: 1 + mundo.sorte(), plano: mundo.sorte.de(PLANOS), semLugar: {}, ondas: 0, atacando: false, alvo: null, ordem: '', evitar: {}, fugindo: false });
   b.espera -= dt;
-  if (b.espera > 0) return;
+  if (b.espera > 0) { if (mundo.passos % 3 === 0) guiar(mundo, j, b); return; }
   b.espera = mundo.dificuldadeDe(j).pensa * (0.8 + mundo.sorte() * 0.4);
   const casa = mundo.nexoDe(j.id);
   const perigo = inimigoPerto(mundo, j.id, casa.x, casa.z, 24);
   cuidarDaBase(mundo, j, b);
   comandarTropas(mundo, j, b, perigo);
   guiarHeroi(mundo, j, b, perigo);
+  guiar(mundo, j, b);
 }

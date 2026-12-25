@@ -85,10 +85,10 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
   }
 
   function largar(p) {
-    const { tamanho: tam, tiles, bases, nexos, grade } = mundo.mapa;
+    const { tamanho: tam, tiles, niveis, bases, nexos, grade } = mundo.mapa;
     p.emissor = criarEmissor(grade.validos);
     p.ligacao.enviar({
-      t: 'comecar', eu: p.id, jogadores: s.jogadores, mapa: { tamanho: tam, tiles: grade.validos.map((i) => tiles[i]).join(''), bases, nexos },
+      t: 'comecar', eu: p.id, jogadores: s.jogadores, mapa: { tamanho: tam, tiles: grade.validos.map((i) => tiles[i]).join(''), niveis: grade.validos.map((i) => niveis[i]).join(''), bases, nexos },
       explorado: empacotarBits(mundo.jogador(p.id).visao.explorado, grade.validos),
     });
   }

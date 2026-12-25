@@ -1,6 +1,8 @@
 // Andar sem atravessar árvore, pedra e construção. Cada obstáculo é um círculo menor que o tile, então sempre sobra um
 // corredor entre dois deles: ninguém precisa de rota, basta deslizar. O convidado da rede usa a mesma conta para
 // adiantar o próprio herói.
+import { fechado } from './mapa.js';
+
 export const CORPO = 0.42;
 
 export function deslocar(e, vx, vz, dt, mapa, solidos) {
@@ -32,5 +34,12 @@ export function deslocar(e, vx, vz, dt, mapa, solidos) {
 
 // ponto livre mais perto: para nascer, saltar e renascer sem cair dentro de nada
 export function soltar(e, mapa, solidos) {
+  const { grade, tiles } = mapa;
+  const i = grade.em(e.x, e.z);
+  if (i >= 0 && fechado(tiles[i])) {
+    let melhor = -1;
+    grade.emVolta(i, 5, (k) => { if (melhor < 0 && !fechado(tiles[k])) melhor = k; });
+    if (melhor >= 0) { e.x += (grade.X[melhor] - e.x) * 0.9; e.z += (grade.Z[melhor] - e.z) * 0.9; }
+  }
   for (let n = 0; n < 8; n++) deslocar(e, 0, 0, 0, mapa, solidos);
 }

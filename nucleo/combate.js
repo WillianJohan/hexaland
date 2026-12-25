@@ -1,7 +1,10 @@
 // Quem fere quem: procurar alvo, tirar vida, projétil e zona no chão.
 import { REGRAS } from './dados.js';
+import { MOITA } from './mapa.js';
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
+// de cima para baixo o golpe pesa mais
+export const doAlto = (mundo, a, b) => { const { grade, niveis } = mundo.mapa; return niveis[grade.em(a.x, a.z)] > niveis[grade.em(b.x, b.z)] ? REGRAS.doAlto : 1; };
 export const avisar = (mundo, evento) => mundo.eventos.push(evento);
 
 // os móveis de cada tile, refeito a cada passo
@@ -32,7 +35,7 @@ export function inimigoPerto(mundo, dono, x, z, raio) {
   let melhor = null;
   let menor = Infinity;
   moveisPerto(mundo, x, z, raio, (e) => {
-    if (e.dono === dono) return;
+    if (e.dono === dono || e.oculto) return;
     const d = Math.hypot(e.x - x, e.z - z) - e.raio;
     if (d < menor) { menor = d; melhor = e; }
   });
@@ -54,9 +57,25 @@ export function predioPerto(mundo, dono, x, z, raio, bandeiras = false) {
   return melhor;
 }
 
+// caixote ao alcance; barril só interessa com um rival do lado
+export function coisaPerto(mundo, dono, x, z, raio) {
+  const i = mundo.mapa.grade.em(x, z);
+  if (i < 0) return null;
+  let melhor = null;
+  let menor = raio;
+  mundo.mapa.grade.emVolta(i, Math.ceil(raio / 3) + 1, (k) => {
+    const c = mundo.coisaEm[k];
+    if (!c || c.tipo === 'bau' || c.vida <= 0) return;
+    const d = Math.hypot(c.x - x, c.z - z) - c.raio;
+    if (d < menor && (c.tipo !== 'barril' || inimigoPerto(mundo, dono, c.x, c.z, 3.4))) { menor = d; melhor = c; }
+  });
+  return melhor;
+}
+
 export function ferir(mundo, alvo, dano, autor, { predio = 1, lento = 0, gelo = 0 } = {}) {
   if (alvo.vida <= 0 || alvo.dono === autor.dono || alvo.morto) return;
   if (alvo.classe === 'b' && !alvo.dono) return;
+  if (alvo.classe === 'o') { if (alvo.tipo !== 'bau') { alvo.vida -= dano; alvo.ultimo = autor.dono; } return; }
   let d = dano;
   if (alvo.classe === 'c' || alvo.classe === 'b') {
     d *= predio;
@@ -87,6 +106,8 @@ export function ferirArea(mundo, x, z, raio, dano, autor, opcoes = {}) {
   mundo.mapa.grade.emVolta(i, Math.ceil(raio / 3) + 1, (k) => {
     const c = mundo.predioEm[k];
     if (c && Math.hypot(c.x - x, c.z - z) <= raio + c.raio) ferir(mundo, c, dano, autor, opcoes);
+    const o = mundo.coisaEm[k];
+    if (o && Math.hypot(o.x - x, o.z - z) <= raio + o.raio) ferir(mundo, o, dano, autor);
   });
 }
 
@@ -94,7 +115,7 @@ export function ferirArea(mundo, x, z, raio, dano, autor, opcoes = {}) {
 const VOO = { flecha: 26, flechona: 40, magia: 18, bomba: 13, pedra: 14, gelo: 20 };
 export function atirar(mundo, autor, alvo, tiro, dano, { area = 0, predio = 1, lento = 0 } = {}) {
   const t = Math.max(0.08, dist(autor, alvo) / VOO[tiro]);
-  mundo.voando.push({ alvo, x: alvo.x, z: alvo.z, t, tiro, dano, dono: autor.dono, area, predio, lento });
+  mundo.voando.push({ alvo, x: alvo.x, z: alvo.z, t, tiro, dano: dano * doAlto(mundo, autor, alvo), dono: autor.dono, area, predio, lento });
   avisar(mundo, { e: 'tiro', tiro, x: autor.x, z: autor.z, a: autor.id, x2: alvo.x, z2: alvo.z, id: alvo.id, t, y: autor.classe === 'c' ? 1 : 0 });
 }
 
@@ -113,21 +134,50 @@ export function passoProjeteis(mundo, dt) {
   voando.length = n;
 }
 
-// zonas que ferem por um tempo (chuva de flechas, chão em chamas)
+// quem está na moita só aparece se bater ou se um rival chegar perto
+export function esconder(mundo) {
+  const { grade, tiles } = mundo.mapa;
+  const some = (e) => {
+    const i = grade.em(e.x, e.z);
+    if (i < 0 || tiles[i] !== MOITA || mundo.predioEm[i] || mundo.tempo - e.golpe < 1.2) return false;
+    let achado = false;
+    moveisPerto(mundo, e.x, e.z, REGRAS.acharNaMoita, (o) => { if (o.dono !== e.dono) achado = true; });
+    return !achado;
+  };
+  for (const j of mundo.jogadores) j.h.oculto = !j.fora && !j.h.morto && some(j.h);
+  for (const u of mundo.tropas) u.oculto = some(u);
+}
+
+// zonas que agem por um tempo: chuva de flechas, chão em chamas, círculo de cura; e o que cai do céu com aviso antes
 export function criarZona(mundo, z) {
   mundo.zonas.push({ proximo: 0, ...z });
-  avisar(mundo, { e: 'zona', tipo: z.tipo, x: z.x, z: z.z, r: z.raio, t: z.resta });
+  avisar(mundo, { e: 'zona', tipo: z.tipo, x: z.x, z: z.z, r: z.raio, t: z.resta, dono: z.dono });
+}
+// `cai` segundos depois explode; `depois` é a zona que fica no lugar
+export function criarQueda(mundo, { cai, de, ...z }) {
+  mundo.zonas.push({ ...z, proximo: cai, resta: cai + 0.05, cada: 99, queda: true });
+  avisar(mundo, { e: 'queda', tipo: z.tipo, x: de.x, z: de.z, x2: z.x, z2: z.z, r: z.raio, t: cai, dono: z.dono });
+}
+function agir(mundo, z) {
+  if (z.cura) { moveisPerto(mundo, z.x, z.z, z.raio, (e) => { if (e.dono === z.dono) e.vida = Math.min(e.vidaMax, e.vida + (e.classe === 'h' ? z.cura : e.vidaMax * 0.12)); }); return; }
+  ferirArea(mundo, z.x, z.z, z.raio, z.dano, z, { predio: z.predio ?? 0.5, lento: z.lento, gelo: z.gelo });
+  if (!z.queda) return;
+  avisar(mundo, { e: 'boom', x: z.x, z: z.z, r: z.raio, tipo: z.tipo });
+  if (z.depois) criarZona(mundo, { dono: z.dono, x: z.x, z: z.z, ...z.depois });
 }
 export function passoZonas(mundo, dt) {
-  mundo.zonas = mundo.zonas.filter((z) => {
+  const novas = mundo.zonas;
+  mundo.zonas = [];
+  const ficam = novas.filter((z) => {
     z.resta -= dt;
     z.proximo -= dt;
-    if (z.proximo <= 0) { z.proximo += z.cada; ferirArea(mundo, z.x, z.z, z.raio, z.dano, z, { predio: z.predio ?? 0.5 }); }
+    if (z.proximo <= 0) { z.proximo += z.cada; agir(mundo, z); }
     return z.resta > 0;
   });
+  mundo.zonas = ficam.concat(mundo.zonas);
   mundo.minas = mundo.minas.filter((m) => {
     if ((m.arma -= dt) > 0 || !inimigoPerto(mundo, m.dono, m.x, m.z, 1.6)) return true;
-    ferirArea(mundo, m.x, m.z, 3.6, m.dano, m, { predio: 1 });
+    ferirArea(mundo, m.x, m.z, 3.6, m.dano, m, { predio: 1, lento: 2 });
     avisar(mundo, { e: 'boom', x: m.x, z: m.z, r: 3.6, tipo: 'bombao' });
     return false;
   });

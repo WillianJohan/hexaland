@@ -24,6 +24,8 @@ export const REGRAS = {
   renasce: 6, renasceMin: 0.8, renasceMax: 20,
   nivelMax: 10, porNivel: 0.07, xpNivel: 45,
   horaFinal: 480, // depois disto o dano em construção cresce sem parar, para a partida acabar
+  doAlto: 1.15, // dano de quem bate de um terreno mais alto
+  acharNaMoita: 4.2, // a esta distância quem está na moita aparece
   grupo: 3, // quantos reforços se juntam antes de sair para o ataque
 };
 
@@ -35,88 +37,98 @@ export const BANDEIRA = {
   regenera: 6,
 };
 
+// o que há para achar no mapa
+export const COISAS = {
+  caixote: { nome: 'Caixote', raio: 0.95, vida: 45, texto: 'Quebre para ganhar recurso ou vida.' },
+  barril: { nome: 'Barril explosivo', raio: 0.75, vida: 18, area: 4.4, dano: 75, texto: 'Acerte quando houver rival do lado.' },
+  bau: { nome: 'Tesouro', raio: 0.95, vida: 1, texto: 'Fique perto por 2 segundos para abrir. Dá recursos, vida cheia e força por um tempo.' },
+};
+export const TESOURO = { primeiro: 40, cada: 70, perto: 3.4, segundos: 2, ganho: { m: 50, p: 50, c: 50 }, xp: 35, furia: 10 };
+
 export const NEXO = { vida: 2400, raio: 2.3, alcanceTiles: 5, dano: 26, ritmo: 0.75, visaoTiles: 7 };
 
+// `mira` diz como a habilidade aponta: 'eu' (em volta do herói), 'area' (círculo num ponto), 'linha' (reta) ou 'salto'
+// (para onde o herói vai). `auto` é o que um toque simples faz quando não há rival por perto.
 export const HEROIS = [
   {
-    id: 'espada', nome: 'Bento', titulo: 'Espadachim', icone: '⚔️', frase: 'Aguenta tranco e briga de perto.',
+    id: 'espada', nome: 'Bravo', titulo: 'Guerreiro', frase: 'Entra na frente e segura a briga.',
     vida: 480, dano: 27, ritmo: 0.65, alcance: 3.1, velocidade: 6.9, area: 0, predio: 1,
     habilidades: [
-      { id: 'giro', nome: 'Pião', icone: '🌀', recarga: 7, texto: 'Gira e acerta todo mundo em volta.' },
-      { id: 'investida', nome: 'Investida', icone: '💨', recarga: 9, texto: 'Avança rápido e derruba quem estiver no caminho.' },
-      { id: 'escudo', nome: 'Escudão', icone: '🛡️', recarga: 16, texto: 'Protege você e as tropas por perto.' },
+      { id: 'giro', nome: 'Redemoinho', recarga: 8, mira: 'eu', alcance: 0, raio: 4.2, texto: 'Gira com a espada por quase 2 segundos. Ande para levar o giro até eles.' },
+      { id: 'investida', nome: 'Arrastão', recarga: 9, mira: 'linha', alcance: 10, largura: 1.6, texto: 'Corre em linha reta e leva junto quem estiver no caminho.' },
+      { id: 'escudo', nome: 'Grito de guerra', recarga: 17, mira: 'eu', alcance: 0, raio: 9, texto: 'Você e as tropas perto ficam protegidos e batem mais rápido por 5 segundos.' },
     ],
   },
   {
-    id: 'arco', nome: 'Lila', titulo: 'Arqueira', icone: '🏹', frase: 'Acerta de longe e escapa rolando.',
+    id: 'arco', nome: 'Faísca', titulo: 'Arqueira', frase: 'Acerta de longe e não para quieta.',
     vida: 290, dano: 17, ritmo: 0.6, alcance: 13, velocidade: 7.1, area: 0, predio: 0.8, tiro: 'flecha',
     habilidades: [
-      { id: 'chuva', nome: 'Chuva de flechas', icone: '🌧️', recarga: 11, texto: 'Flechas caem numa área por 3 segundos.' },
-      { id: 'rolar', nome: 'Rolamento', icone: '🤸', recarga: 7, texto: 'Rola e atira muito mais rápido por 3 segundos.' },
-      { id: 'flechona', nome: 'Flechona', icone: '🎯', recarga: 13, texto: 'Uma flecha enorme que atravessa tudo.' },
+      { id: 'chuva', nome: 'Chuva de flechas', recarga: 11, mira: 'area', alcance: 15, raio: 4.2, texto: 'Flechas caem na área por 3 segundos e deixam os rivais lentos.' },
+      { id: 'rolar', nome: 'Esquiva', recarga: 7, mira: 'salto', alcance: 8, texto: 'Desliza para fugir ou cercar e atira em dobro por 3 segundos.' },
+      { id: 'flechona', nome: 'Flecha-raio', recarga: 13, mira: 'linha', alcance: 24, largura: 1.2, texto: 'Atravessa tudo em linha reta e paralisa quem acertar.' },
     ],
   },
   {
-    id: 'mago', nome: 'Zuzo', titulo: 'Mago', icone: '🔮', frase: 'Queima, congela e cura a turma.',
+    id: 'mago', nome: 'Orion', titulo: 'Mago', frase: 'Controla a briga e cuida da tropa.',
     vida: 270, dano: 20, ritmo: 0.9, alcance: 11.5, velocidade: 6.7, area: 1.8, predio: 0.9, tiro: 'magia',
     habilidades: [
-      { id: 'fogo', nome: 'Bola de fogo', icone: '🔥', recarga: 8, texto: 'Explode e deixa o chão queimando.' },
-      { id: 'gelo', nome: 'Congelar', icone: '❄️', recarga: 14, texto: 'Para todos os inimigos em volta por 2 segundos.' },
-      { id: 'cura', nome: 'Bênção', icone: '💖', recarga: 15, texto: 'Cura você e as tropas por perto.' },
+      { id: 'fogo', nome: 'Meteoro', recarga: 9, mira: 'area', alcance: 14, raio: 3.6, texto: 'Cai do céu, explode e deixa o chão queimando.' },
+      { id: 'gelo', nome: 'Prisão de gelo', recarga: 14, mira: 'area', alcance: 11, raio: 4.4, texto: 'Congela por 2 segundos todo rival dentro do círculo.' },
+      { id: 'cura', nome: 'Fonte de vida', recarga: 16, mira: 'area', auto: 'eu', alcance: 10, raio: 5.2, texto: 'Um círculo que cura você e suas tropas por 5 segundos.' },
     ],
   },
   {
-    id: 'bomba', nome: 'Tito', titulo: 'Bombeador', icone: '💣', frase: 'Construção é com ele: derruba tudo.',
+    id: 'bomba', nome: 'Pavio', titulo: 'Bombardeiro', frase: 'Construção na frente dele não dura.',
     vida: 330, dano: 26, ritmo: 1.15, alcance: 10, velocidade: 6.7, area: 2.6, predio: 1.7, tiro: 'bomba',
     habilidades: [
-      { id: 'bombao', nome: 'Bombão', icone: '💥', recarga: 10, texto: 'Bomba gigante. Dano dobrado em construção.' },
-      { id: 'mina', nome: 'Mina', icone: '🧨', recarga: 6, texto: 'Armadilha escondida. Dá para ter até 4.' },
-      { id: 'foguete', nome: 'Pulo-foguete', icone: '🚀', recarga: 11, texto: 'Estoura o chão e voa para longe.' },
+      { id: 'bombao', nome: 'Bombona', recarga: 10, mira: 'area', alcance: 13, raio: 4.6, texto: 'Bomba gigante. Causa o dobro de dano em construção.' },
+      { id: 'mina', nome: 'Armadilha', recarga: 6, mira: 'area', auto: 'pe', alcance: 9, raio: 3.6, texto: 'Mina escondida que explode quando pisam. Até 4 no mapa.' },
+      { id: 'foguete', nome: 'Mochila-foguete', recarga: 12, mira: 'salto', alcance: 13, raio: 3.4, texto: 'Voa por cima de tudo. Explode ao sair e ao pousar.' },
     ],
   },
 ];
 export const heroiPorId = (id) => HEROIS.find((h) => h.id === id);
 
 export const TROPAS = {
-  soldado: { nome: 'Soldado', icone: '🗡️', vida: 62, dano: 8, ritmo: 0.9, alcance: 1.3, velocidade: 4.4, predio: 1, comida: 4, xp: 4 },
-  arqueiro: { nome: 'Arqueiro', icone: '🏹', vida: 36, dano: 7, ritmo: 1.1, alcance: 11.5, velocidade: 4.1, predio: 0.5, comida: 5, xp: 5, tiro: 'flecha' },
-  javali: { nome: 'Javali', icone: '🐗', vida: 105, dano: 12, ritmo: 1, alcance: 1.6, velocidade: 6.4, predio: 0.8, comida: 9, xp: 8 },
-  catapulta: { nome: 'Catapulta', icone: '🪨', vida: 85, dano: 20, ritmo: 2.6, alcance: 18, velocidade: 3.1, predio: 3.2, comida: 15, xp: 12, tiro: 'pedra', area: 2.2, cerco: true },
+  soldado: { nome: 'Soldado', vida: 62, dano: 8, ritmo: 0.9, alcance: 1.3, velocidade: 4.4, predio: 1, comida: 4, xp: 4 },
+  arqueiro: { nome: 'Arqueiro', vida: 36, dano: 7, ritmo: 1.1, alcance: 11.5, velocidade: 4.1, predio: 0.5, comida: 5, xp: 5, tiro: 'flecha' },
+  javali: { nome: 'Javali', vida: 105, dano: 12, ritmo: 1, alcance: 1.6, velocidade: 6.4, predio: 0.8, comida: 9, xp: 8 },
+  catapulta: { nome: 'Catapulta', vida: 85, dano: 20, ritmo: 2.6, alcance: 18, velocidade: 3.1, predio: 3.2, comida: 15, xp: 12, tiro: 'pedra', area: 2.2, cerco: true },
 };
 export const VISAO_TROPA = 5; // tiles que a tropa enxerga
 
 // trilhas de melhoria: cada uma vai até o nível 3
 export const TRILHAS = {
   quartel: [
-    { id: 'quantidade', nome: 'Quantidade', icone: '👥', texto: '+2 na tropa' },
-    { id: 'frequencia', nome: 'Frequência', icone: '⏱️', texto: 'treina 20% mais rápido' },
-    { id: 'forca', nome: 'Força', icone: '💪', texto: '+25% de vida e dano' },
+    { id: 'quantidade', nome: 'Quantidade', texto: '+2 na tropa' },
+    { id: 'frequencia', nome: 'Frequência', texto: 'treina 20% mais rápido' },
+    { id: 'forca', nome: 'Força', texto: '+25% de vida e dano' },
   ],
   torre: [
-    { id: 'dano', nome: 'Dano', icone: '💥', texto: '+30% de dano' },
-    { id: 'cadencia', nome: 'Cadência', icone: '⏱️', texto: 'atira 20% mais rápido' },
-    { id: 'alcance', nome: 'Alcance', icone: '🎯', texto: '+1 tile de alcance' },
+    { id: 'dano', nome: 'Dano', texto: '+30% de dano' },
+    { id: 'cadencia', nome: 'Cadência', texto: 'atira 20% mais rápido' },
+    { id: 'alcance', nome: 'Alcance', texto: '+1 tile de alcance' },
   ],
-  mina: [{ id: 'producao', nome: 'Produção', icone: '📈', texto: '+40% de produção' }],
+  mina: [{ id: 'producao', nome: 'Produção', texto: '+40% de produção' }],
 };
 export const NIVEL_TRILHA = 3;
 
 // `em`: em que tile se constrói. `familia` decide o painel e as trilhas de melhoria.
 export const CONSTRUCOES = {
-  serraria: { nome: 'Serraria', icone: '🪓', familia: 'mina', em: ['arvore'], custo: { m: 25 }, vida: 240, obra: 4, recurso: 'm', porSeg: 0.65, texto: 'Dá madeira. Rende mais com árvores em volta.' },
-  pedreira: { nome: 'Pedreira', icone: '⛏️', familia: 'mina', em: ['pedra'], custo: { m: 35 }, vida: 280, obra: 5, recurso: 'p', porSeg: 0.5, texto: 'Dá pedra. Rende mais com pedras em volta.' },
-  horta: { nome: 'Horta', icone: '🥕', familia: 'mina', em: ['grama', 'terra'], custo: { m: 20 }, vida: 130, obra: 3, recurso: 'c', colheita: 8, rende: { grama: 5, terra: 9 }, texto: 'Dá comida a cada colheita. Na terra rende quase o dobro.' },
-  quartel: { nome: 'Quartel', icone: '🏰', familia: 'quartel', em: ['grama', 'terra'], custo: { m: 60, p: 20 }, vida: 420, obra: 7, tropa: 'soldado', cada: 5, max: 5, texto: 'Um soldado a cada 5 s, até 5.' },
-  arqueria: { nome: 'Arqueria', icone: '🎪', familia: 'quartel', em: ['grama', 'terra'], custo: { m: 80, p: 25 }, vida: 340, obra: 7, tropa: 'arqueiro', cada: 6, max: 4, texto: 'Arqueiros que atiram de longe.' },
-  curral: { nome: 'Curral', icone: '🐗', familia: 'quartel', em: ['grama', 'terra'], custo: { m: 90, p: 45 }, vida: 380, obra: 9, tropa: 'javali', cada: 8, max: 3, texto: 'Javalis fortes e muito rápidos.' },
-  oficina: { nome: 'Oficina', icone: '⚙️', familia: 'quartel', em: ['grama', 'terra'], custo: { m: 110, p: 90 }, vida: 380, obra: 11, tropa: 'catapulta', cada: 14, max: 2, texto: 'Catapultas que derrubam construção de longe.' },
-  torre: { nome: 'Torre de flechas', icone: '🗼', familia: 'torre', em: ['grama', 'terra'], custo: { m: 40, p: 40 }, vida: 460, obra: 6, alcanceTiles: 5, dano: 11, ritmo: 0.7, tiro: 'flecha', texto: 'Tiro rápido, alcance de 5 tiles.' },
-  canhao: { nome: 'Torre-canhão', icone: '💣', familia: 'torre', em: ['grama', 'terra'], custo: { m: 60, p: 80 }, vida: 540, obra: 8, alcanceTiles: 5, dano: 26, ritmo: 1.9, tiro: 'bomba', area: 3, texto: 'Acerta grupos inteiros.' },
-  gelo: { nome: 'Torre de gelo', icone: '🧊', familia: 'torre', em: ['grama', 'terra'], custo: { m: 50, p: 60 }, vida: 420, obra: 7, alcanceTiles: 4, dano: 6, ritmo: 0.9, tiro: 'gelo', area: 2, lento: 2, texto: 'Deixa os inimigos lentos.' },
-  mirante: { nome: 'Mirante', icone: '🔭', familia: 'torre', em: ['grama', 'terra'], custo: { m: 80, p: 110 }, vida: 380, obra: 10, alcanceTiles: 9, dano: 46, ritmo: 2.8, tiro: 'flechona', texto: 'Alcance de 9 tiles, tiro forte e lento.' },
+  serraria: { nome: 'Serraria', familia: 'mina', em: ['arvore'], custo: { m: 25 }, vida: 240, obra: 4, recurso: 'm', porSeg: 0.65, texto: 'Dá madeira. Rende mais com árvores em volta.' },
+  pedreira: { nome: 'Pedreira', familia: 'mina', em: ['pedra'], custo: { m: 35 }, vida: 280, obra: 5, recurso: 'p', porSeg: 0.5, texto: 'Dá pedra. Rende mais com pedras em volta.' },
+  horta: { nome: 'Horta', familia: 'mina', em: ['grama', 'terra', 'moita'], custo: { m: 20 }, vida: 130, obra: 3, recurso: 'c', colheita: 8, rende: { grama: 5, moita: 5, terra: 9 }, texto: 'Dá comida a cada colheita. Na terra rende quase o dobro.' },
+  quartel: { nome: 'Quartel', familia: 'quartel', em: ['grama', 'terra', 'moita'], custo: { m: 60, p: 20 }, vida: 420, obra: 7, tropa: 'soldado', cada: 5, max: 5, texto: 'Um soldado a cada 5 s, até 5.' },
+  arqueria: { nome: 'Arqueria', familia: 'quartel', em: ['grama', 'terra', 'moita'], custo: { m: 80, p: 25 }, vida: 340, obra: 7, tropa: 'arqueiro', cada: 6, max: 4, texto: 'Arqueiros que atiram de longe.' },
+  curral: { nome: 'Curral', familia: 'quartel', em: ['grama', 'terra', 'moita'], custo: { m: 90, p: 45 }, vida: 380, obra: 9, tropa: 'javali', cada: 8, max: 3, texto: 'Javalis fortes e muito rápidos.' },
+  oficina: { nome: 'Oficina', familia: 'quartel', em: ['grama', 'terra', 'moita'], custo: { m: 110, p: 90 }, vida: 380, obra: 11, tropa: 'catapulta', cada: 14, max: 2, texto: 'Catapultas que derrubam construção de longe.' },
+  torre: { nome: 'Torre de flechas', curto: 'Flechas', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 40, p: 40 }, vida: 460, obra: 6, alcanceTiles: 5, dano: 11, ritmo: 0.7, tiro: 'flecha', texto: 'Tiro rápido, alcance de 5 tiles.' },
+  canhao: { nome: 'Torre-canhão', curto: 'Canhão', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 60, p: 80 }, vida: 540, obra: 8, alcanceTiles: 5, dano: 26, ritmo: 1.9, tiro: 'bomba', area: 3, texto: 'Acerta grupos inteiros.' },
+  gelo: { nome: 'Torre de gelo', curto: 'Gelo', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 50, p: 60 }, vida: 420, obra: 7, alcanceTiles: 4, dano: 6, ritmo: 0.9, tiro: 'gelo', area: 2, lento: 2, texto: 'Deixa os inimigos lentos.' },
+  mirante: { nome: 'Mirante', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 80, p: 110 }, vida: 380, obra: 10, alcanceTiles: 9, dano: 46, ritmo: 2.8, tiro: 'flechona', texto: 'Alcance de 9 tiles, tiro forte e lento.' },
 };
 export const ORDEM_CONSTRUCOES = Object.keys(CONSTRUCOES);
-export const RECURSOS = { m: { nome: 'Madeira', icone: '🪵' }, p: { nome: 'Pedra', icone: '🪨' }, c: { nome: 'Comida', icone: '🥕' } };
+export const RECURSOS = { m: { nome: 'Madeira' }, p: { nome: 'Pedra' }, c: { nome: 'Comida' } };
 export const RAIO_PREDIO = 1.2;
 
 export const custoMelhoria = (tipo, nivel) => {

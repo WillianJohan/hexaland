@@ -1,222 +1,283 @@
-// O painel da partida: recursos, vida, habilidades, folha do tile escolhido e o modo de comandar as tropas.
-import { BANDEIRA, CONSTRUCOES, CORES, NIVEL_TRILHA, ORDEM_CONSTRUCOES, RECURSOS, TAMANHOS, TRILHAS, TROPAS, alcanceTorre, custoMelhoria, heroiPorId, maxTropas, podePagar } from '../../nucleo/dados.js';
+// O painel da partida: topo, avisos, habilidades, folha do tile, comando das tropas, espera de quem morreu e quem assiste.
+import { BIT } from '../../nucleo/vista.js';
+import { CORES, ORDEM_CONSTRUCOES, RECURSOS, REGRAS, TAMANHOS, TROPAS, heroiPorId } from '../../nucleo/dados.js';
+import { criarComando } from './comando.js';
+import { botao, el, emDoisPassos, escrever, redondo, relogio } from './comum.js';
+import { criarFaixa } from './faixa.js';
+import { criarFolha } from './folha.js';
+import { criarHabilidades } from './habilidades.js';
+import { icone } from './icones.js';
 import { criarMinimapa } from './minimapa.js';
-import { el, relogio } from './comum.js';
+import { aquecer, miniatura } from './miniaturas.js';
 
 const NAO = { recursos: 'Faltam recursos', ocupado: 'Já tem coisa aí', terreno: 'Esse terreno não é seu', chao: 'Isso não vai nesse chão', invalido: 'Aí não dá' };
+const ESPIA = 2; // segundos olhando o lugar do aviso
+const SUBINDO = 14; // números no ar ao mesmo tempo
 
 export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, ao }) {
   const { eu, jogadores, mapa } = sessao;
-  const heroi = heroiPorId(jogadores[eu - 1].heroi);
   const { grade } = mapa;
-  let tile = -1;
-  let comando = null; // { ids: Set, modo }
-  let folhaTexto = '';
+  const ficha = heroiPorId(jogadores[eu - 1].heroi);
+  const cor = CORES[eu - 1];
   const v = () => partida.vista;
-  const t = (texto = '', props = {}) => el('span', props, texto);
+  aquecer([...ORDEM_CONSTRUCOES, ...Object.keys(TROPAS), 'nexo'], cor);
 
   // ---- peças fixas
-  const vida = el('i'); const vidaTexto = t(); const xp = el('i'); const nivel = el('b', { class: 'nivel' });
-  const rec = {}; const pilulas = Object.entries(RECURSOS).map(([r, f]) => el('div', { class: 'pilula', title: f.nome }, el('em', {}, f.icone), (rec[r] = t('0'))));
-  const pop = t('0'); const tempo = el('b', { class: 'tempo' });
+  const vida = el('i'); const vidaTexto = el('span'); const xp = el('i'); const nivel = el('b', { class: 'nivel' });
+  const contas = {};
+  const pilula = (id, nome) => { const n = el('span', {}, '0'); const no = el('div', { class: 'pilula', title: nome, 'aria-label': nome }, icone(id, 20), n); contas[id] = { no, n, valor: null }; return no; };
+  const tempo = el('b', { class: 'tempo' });
   const mini = el('canvas', { class: 'mini', 'aria-label': 'Mapa' });
-  const habs = heroi.habilidades.map((h, n) => { const falta = el('span'); const b = el('button', { type: 'button', class: 'hab', title: `${h.nome}: ${h.texto}`, 'aria-label': h.nome, onpointerdown: (e) => { e.preventDefault(); ao.habilidade(n); } }, el('em', {}, h.icone), el('small', {}, h.nome), falta, el('kbd', {}, n + 1)); return { b, falta, pronta: true }; });
-  const bTropas = el('button', { type: 'button', class: 'acao tropas', onclick: () => P.comandar() }, el('em', {}, '⚔️'), el('small', {}, 'Tropas'), el('kbd', {}, 'T'));
-  const bObra = el('button', { type: 'button', class: 'acao obra', onclick: () => ao.construirAqui() }, el('em', {}, '🔨'), el('small', {}, 'Construir'), el('kbd', {}, 'B'));
-  const pausa = el('button', { type: 'button', class: 'redondo pausa', 'aria-label': 'Pausa', onclick: () => ao.pausa() });
-  const folha = el('section', { class: 'folha', hidden: true });
-  const avisos = el('div', { class: 'avisos', 'aria-live': 'polite' });
-  const meta = el('div', { class: 'meta', hidden: true });
-  const morto = el('div', { class: 'morto', hidden: true });
+  const noFaixa = el('div', { class: 'faixa', hidden: true, 'aria-live': 'polite' });
+  const noHabs = el('div', { class: 'habs' });
+  const noFolha = el('section', { class: 'folha', hidden: true });
+  const noComando = el('section', { class: 'comando', hidden: true });
+  const acao = (id, nome, tecla, fn) => el('button', { type: 'button', class: 'acao', onclick: fn }, icone(id, 30), el('small', {}, nome), el('kbd', {}, tecla));
+  const bConstruir = acao('construir', 'Construir', 'B', () => ao.construirAqui());
+  const contagem = el('b');
+  const morto = el('div', { class: 'morto', hidden: true }, el('div', { class: 'relogio-morte' }, contagem), el('span', {}, 'Você já volta'));
+  const plateia = el('div', { class: 'plateia', hidden: true });
   const direcional = el('div', { class: 'direcional', hidden: true }, el('i'));
-  const nomes = el('div', { class: 'nomes' });
-  const barraComando = el('section', { class: 'comando', hidden: true });
-  raiz.replaceChildren(nomes, el('div', { class: 'topo' },
-    el('div', { class: 'cartao-heroi' }, el('div', { class: 'retrato', style: { '--cor': CORES[eu - 1] } }, heroi.icone, nivel), el('div', { class: 'barras' }, el('div', { class: 'barra vida' }, vida, vidaTexto), el('div', { class: 'barra xp' }, xp))),
-    el('div', { class: 'recursos' }, pilulas, el('div', { class: 'pilula', title: 'Tropas' }, el('em', {}, '🪖'), pop)),
-    el('div', { class: 'canto' }, el('div', { class: 'linha' }, tempo, pausa), mini)),
-  avisos, meta, morto, el('div', { class: 'acoes-esq' }, bTropas, bObra), el('div', { class: 'habs' }, habs.map((h) => h.b)), folha, barraComando, direcional);
-  const minimapa = criarMinimapa(mini, mapa, (x, z) => { if (!comando) P.comandar(); visor.irPara(x, z); });
+  const soltos = el('div', { class: 'soltos' }); // nomes e números por cima do mapa
+  raiz.replaceChildren(soltos,
+    el('div', { class: 'quem-sou' }, el('span', { class: 'retrato', style: { '--cor': cor } }, miniatura(ficha.id, cor, 46)), nivel, el('div', { class: 'barra vida' }, vida, vidaTexto), el('div', { class: 'barra xp' }, xp)),
+    el('div', { class: 'recursos' }, Object.entries(RECURSOS).map(([r, f]) => pilula(r, f.nome)), pilula('tropas', 'Tropas')),
+    tempo, redondo('pausa', 'Pausa', () => ao.pausa(), 'pausa'), mini, noFaixa, morto,
+    el('div', { class: 'acoes-esq' }, bConstruir, acao('atacar', 'Tropas', 'T', () => P.comandar())),
+    noHabs, noFolha, noComando, plateia, direcional);
+  raiz.className = 'jogando';
 
-  // ---- avisos curtos
-  function avisar(texto, tom = '', dura = 2600) {
-    if ([...avisos.children].some((n) => n.textContent === texto)) return;
-    const no = el('div', { class: `aviso ${tom}` }, texto);
-    avisos.append(no);
-    while (avisos.childElementCount > 2) avisos.firstChild.remove();
-    setTimeout(() => { no.classList.add('sai'); setTimeout(() => no.remove(), 250); }, dura);
-  }
-  function subir(texto, x, z) {
-    const p = partida.naTela(x, 2.6, z);
-    if (p.atras || nomes.querySelectorAll('.sobe').length > 9) return;
-    const no = el('b', { class: 'sobe', style: { left: `${p.x}px`, top: `${p.y}px` } }, texto);
-    nomes.append(no);
-    setTimeout(() => no.remove(), 900);
-  }
+  const faixa = criarFaixa(noFaixa, { ver: (x, z) => P.espiar(x, z) });
+  const habs = criarHabilidades(noHabs, { fichas: ficha.habilidades, som, ler, guardar, partida, lancar: (n, mira) => ao.habilidade(n, mira) });
+  const minimapa = criarMinimapa(mini, mapa, (x, z) => { if (v().eu.fora) { seguindo = 0; } else if (!comandando()) P.comandar(); visor.irPara(x, z); comando.ficar(); });
+  const folha = criarFolha(noFolha, { som, ler, guardar, sessao, partida, visor, ao: {
+    construir(tipo, i) { obra = { tipo, i }; ao.construir(tipo, i); P.escolher(-1); },
+    melhorar: ao.melhorar,
+    demolir(id) { ao.demolir(id); P.escolher(-1); },
+    atacar(i) { const q = comando.quarteis(); if (!q.length) { som.aviso('nao'); avisar('Faça um quartel para ter tropas', { icone: 'tropas' }); return; } ao.ordem(q.map((c) => c.id), 'atacar', i); P.escolher(-1); },
+    comandar: (ids, modo) => P.comandar(ids, modo),
+    espiar: (x, z) => P.espiar(x, z),
+    fechar: () => P.escolher(-1),
+  } });
+  const comando = criarComando(noComando, { som, ler, guardar, sessao, partida, visor, ao: {
+    sair: () => P.sairDoComando(),
+    modo: () => pintarModo(),
+    fazerQuartel: () => { P.sairDoComando(); ao.construirAqui('quartel'); },
+  } });
+  const comandando = () => comando.modo !== '';
+  let obra = null; // o que o herói está indo construir
+  let indo = false;
+  let espiando = 0;
+  let seguindo = 0; // rival que quem saiu do jogo acompanha
 
-  // ---- folha do tile
-  const custo = (c, r = v().eu) => el('span', { class: 'custo' }, Object.keys(RECURSOS).filter((k) => c[k]).map((k) => el('span', { class: r[k] < c[k] ? 'falta' : '' }, `${RECURSOS[k].icone}${c[k]}`)));
-  const cabeca = (icone, nome, detalhe, cor) => el('header', {}, el('i', { style: { '--cor': cor ?? '#fff0cc' } }, icone), el('div', {}, el('b', {}, nome), el('small', {}, detalhe)), el('button', { type: 'button', class: 'redondo', 'aria-label': 'Fechar', onclick: () => { som.aviso('fechar'); P.escolher(-1); } }, '✕'));
-  const dono = (d) => (d ? (d === eu ? 'Seu' : jogadores[d - 1].nome) : 'Sem dono');
+  const avisar = (texto, o = {}) => faixa.avisar({ texto, ...o });
 
-  function folhaVazia(i) {
-    const tipo = partida.tipoTile(i);
-    const nomesTile = { arvore: ['🌳', 'Árvore'], pedra: ['🪨', 'Pedra'], terra: ['🟫', 'Terra'], grama: ['🌱', 'Grama'], praca: ['🏛️', 'Praça do nexus'] };
-    const [ic, nome] = nomesTile[tipo] ?? ['❔', 'Tile'];
-    const d = partida.donoDoTile(i);
-    if (tipo === 'praca') return [cabeca(ic, nome, 'Aqui não se constrói')];
-    if (d !== eu) return [cabeca(ic, nome, d ? `Terreno de ${jogadores[d - 1].nome}` : 'Terreno sem dono', d && CORES[d - 1]), el('p', {}, mapa.regiao[i] >= mapa.nexos ? 'Tome a bandeira desta área para construir aqui.' : 'Fora do alcance de qualquer bandeira.')];
-    const lista = ORDEM_CONSTRUCOES.filter((k) => CONSTRUCOES[k].em.includes(tipo));
-    return [cabeca(ic, nome, tipo === 'terra' ? 'Terra boa: horta rende quase o dobro' : 'Escolha o que construir', CORES[eu - 1]), el('div', { class: 'loja' }, lista.map((k) => { const f = CONSTRUCOES[k]; return el('button', { type: 'button', class: podePagar(v().eu, f.custo) ? 'item' : 'item caro', onpointerenter: () => partida.selecionar(i, partida.alcance(k)), onclick: () => ao.construir(k, i) }, el('i', {}, f.icone), el('div', {}, el('b', {}, f.nome), el('small', {}, f.texto), custo(f.custo))); }))];
+  // ---- números que sobem
+  function subir(x, y, z, classe, ...dentro) {
+    const p = partida.naTela(x, y, z);
+    if (p.atras || p.x < -20 || p.x > innerWidth + 20 || soltos.querySelectorAll('.sobe').length >= SUBINDO) return;
+    const no = el('b', { class: `sobe ${classe}`, style: { left: `${p.x}px`, top: `${p.y}px` } }, ...dentro);
+    soltos.append(no);
+    setTimeout(() => no.remove(), 800);
   }
-  function folhaPredio(c) {
-    const f = CONSTRUCOES[c.tipo];
-    const cor = CORES[c.dono - 1];
-    const pv = `vida ${Math.round(c.vida * 100)}%`;
-    if (c.tipo === 'nexo') return [cabeca('💎', c.dono === eu ? 'Seu nexus' : `Nexus de ${jogadores[c.dono - 1].nome}`, `${pv} · atira em quem chega perto`, cor), el('p', {}, c.dono === eu ? 'Se ele cair, acabou. Perto dele seu herói se cura rápido.' : 'Derrube para tirar esse rival do jogo.')];
-    if (c.dono !== eu) return [cabeca(f.icone, f.nome, `${dono(c.dono)} · ${v().visivel[c.i] ? pv : 'última notícia'}`, cor), el('p', {}, f.texto)];
-    if (c.pronto < 1) return [cabeca(f.icone, f.nome, `Em obra: ${Math.round(c.pronto * 100)}%`, cor)];
-    const extra = f.familia === 'quartel' ? `${c.n}/${maxTropas(c.tipo, c.nv)} ${TROPAS[f.tropa].nome.toLowerCase()}s · ${c.fome ? 'sem comida!' : c.modo === 'atacar' ? 'atacando' : 'defendendo'}` : f.familia === 'torre' ? `alcance ${alcanceTorre(c.tipo, c.nv)} tiles · ${pv}` : pv;
-    const trilhas = TRILHAS[f.familia];
-    return [cabeca(f.icone, f.nome, c.ruindo ? 'Desabando! Retome a bandeira' : extra, cor),
-      f.familia === 'quartel' && el('div', { class: 'dupla' }, el('button', { type: 'button', class: 'secundario vermelho', onclick: () => P.comandar([c.id], 'atacar') }, '⚔️ Atacar…'), el('button', { type: 'button', class: 'secundario azul', onclick: () => P.comandar([c.id], 'defender') }, '🛡️ Defender…')),
-      el('div', { class: 'trilhas' }, trilhas.map((l, n) => { const cheio = c.nv[n] >= NIVEL_TRILHA; const preco = custoMelhoria(c.tipo, c.nv[n]); return el('button', { type: 'button', class: cheio ? 'trilha cheio' : podePagar(v().eu, preco) ? 'trilha' : 'trilha caro', disabled: cheio, onclick: () => ao.melhorar(c.id, n) }, el('i', {}, l.icone), el('b', {}, l.nome), el('small', {}, l.texto), el('span', { class: 'bolinhas' }, [0, 1, 2].map((k) => el('u', { class: k < c.nv[n] ? 'sim' : '' }))), cheio ? el('span', { class: 'custo' }, 'máximo') : custo(preco)); })),
-      el('button', { type: 'button', class: 'demolir', onclick: () => { ao.demolir(c.id); P.escolher(-1); } }, '🧹 Demolir e pegar metade de volta')];
-  }
-  function folhaBandeira(b, i) {
-    const n = mapa.regiao[i] - mapa.nexos;
-    const d = b?.dono ?? 0;
-    const texto = d === eu ? 'Mantenha gente por perto: se ela cair, o que você construiu aqui desaba.' : d ? `Fique no círculo para tomar (herói sozinho: ${BANDEIRA.inimiga + BANDEIRA.neutra} s; com tropa é mais rápido) ou derrube de longe.` : `Fique no círculo por ${BANDEIRA.neutra} segundos para tomar esta área.`;
-    return [cabeca('🚩', `Bandeira ${n + 1}`, b?.disputa ? 'Em disputa!' : dono(d), d && CORES[d - 1]), el('p', {}, texto)];
-  }
-  function pintarFolha(forcar) {
-    if (tile < 0 || comando) { folha.hidden = true; folhaTexto = ''; return; }
-    const c = v().predios.get(tile);
-    const bandeira = partida.tipoTile(tile) === 'mastro';
-    const b = bandeira && v().bandeiras.get(mapa.regiao[tile] - mapa.nexos);
-    const r = v().eu;
-    // só remonta quando algo que aparece mudou, para o toque não cair num botão trocado
-    const paga = ORDEM_CONSTRUCOES.map((k) => (podePagar(r, CONSTRUCOES[k].custo) ? 1 : 0)).join('') + (c?.nv ? [0, 1, 2].map((n) => (podePagar(r, custoMelhoria(c.tipo === 'nexo' ? 'torre' : c.tipo, c.nv[n])) ? 1 : 0)).join('') : '');
-    const texto = JSON.stringify([tile, c, b && [b.dono, b.disputa], paga, partida.donoDoTile(tile)]);
-    if (!forcar && texto === folhaTexto) return;
-    folhaTexto = texto;
-    const nova = folha.hidden;
-    const rolou = folha.querySelector('.loja')?.scrollLeft ?? 0;
-    folha.replaceChildren(...(c ? folhaPredio(c) : bandeira ? folhaBandeira(b, tile) : folhaVazia(tile)).filter(Boolean));
-    folha.hidden = false;
-    const loja = folha.querySelector('.loja');
-    if (loja && !nova) loja.scrollLeft = rolou;
-    if (c || bandeira) partida.selecionar(tile, c && c.tipo !== 'nexo' ? partida.alcance(c.tipo, c.nv) : null);
-  }
-
-  // ---- comando das tropas
-  const quarteis = () => [...v().predios.values()].filter((c) => c.dono === eu && c.n !== undefined && c.pronto === 1);
-  let comandoTexto = '';
-  function pintarComando() {
-    if (!comando) return;
-    const q = quarteis();
-    const texto = JSON.stringify([q.map((c) => [c.id, c.n, c.modo, c.nv]), [...comando.ids], comando.modo]);
-    partida.marcarOrdens(q.filter((c) => comando.ids.has(c.id)).map((c) => ({ i: c.alvo, modo: c.modo })));
-    if (texto === comandoTexto) return;
-    comandoTexto = texto;
-    const todos = q.length > 0 && q.every((c) => comando.ids.has(c.id));
-    const modo = (id, rotulo) => el('button', { type: 'button', class: `secundario ${id === 'atacar' ? 'vermelho' : 'azul'} ${comando.modo === id ? 'ativo' : ''}`, onclick: () => { comando.modo = id; som.aviso('toque'); pintarComando(); } }, rotulo);
-    barraComando.replaceChildren(
-      el('p', {}, q.length ? (comando.ids.size ? (comando.modo === 'atacar' ? 'Toque no mapa: onde atacar?' : 'Toque no mapa: o que defender?') : 'Escolha pelo menos um quartel') : 'Você ainda não tem quartel. Construa um no seu terreno.'),
-      q.length > 0 && el('div', { class: 'fichas' }, el('button', { type: 'button', class: todos ? 'ficha ativa' : 'ficha', onclick: () => { comando.ids = new Set(todos ? [] : q.map((c) => c.id)); som.aviso('toque'); pintarComando(); } }, 'Todos'), q.map((c) => el('button', { type: 'button', class: comando.ids.has(c.id) ? 'ficha ativa' : 'ficha', onclick: () => { if (!comando.ids.delete(c.id)) comando.ids.add(c.id); som.aviso('toque'); pintarComando(); } }, `${TROPAS[CONSTRUCOES[c.tipo].tropa].icone} ${c.n}/${maxTropas(c.tipo, c.nv)} ${c.modo === 'atacar' ? '⚔️' : '🛡️'}`))),
-      el('div', { class: 'dupla tripla' }, q.length > 0 && modo('atacar', '⚔️ Atacar'), q.length > 0 && modo('defender', '🛡️ Defender'), el('button', { type: 'button', class: 'secundario', onclick: () => P.sairDoComando() }, '↩️ Herói')),
-    );
-  }
-
-  // ---- primeiros passos
-  const PASSOS = [
-    [(q) => q.serraria, '🪓 Toque numa árvore do seu terreno e faça uma serraria'],
-    [(q) => q.horta, '🥕 Toque num tile de terra e faça uma horta: tropa precisa comer'],
-    [(q) => q.quartel, '🏰 Faça um quartel para treinar soldados'],
-    [(q) => q.bandeira, '🚩 Ache uma bandeira e fique no círculo até tomar'],
-    [(q) => q.ataque, '⚔️ Abra Tropas e mande atacar o rival'],
-  ];
-  let aprendeu = ler('aprendeu', false);
-  function pintarMeta() {
-    if (aprendeu) { meta.hidden = true; return; }
-    const q = {};
-    for (const c of v().predios.values()) if (c.dono === eu) { q[c.tipo] = true; if (c.modo === 'atacar') q.ataque = true; }
-    for (const b of v().bandeiras.values()) if (b.dono === eu) q.bandeira = true;
-    const k = PASSOS.findIndex(([feito]) => !feito(q));
-    if (k < 0) { aprendeu = true; guardar('aprendeu', true); avisar('Agora é com você! Derrube o nexus rival', 'ouro', 4000); return; }
-    const texto = PASSOS[k][1];
-    if (meta.dataset.k !== String(k)) { meta.dataset.k = k; meta.replaceChildren(el('small', {}, `${k + 1} de ${PASSOS.length}`), t(texto), el('button', { type: 'button', 'aria-label': 'Dispensar dicas', onclick: () => { aprendeu = true; guardar('aprendeu', true); meta.hidden = true; } }, '✕')); }
-    meta.hidden = !!comando || tile >= 0;
-  }
+  const ganhou = (r, n, x, z) => {
+    subir(x, partida.altura(x, z) + 2.6, z, 'ganho', `+${n}`, icone(r, 16));
+    piscar(contas[r].no, 'ganha');
+  };
+  const piscar = (no, classe) => { no.classList.remove(classe); void no.offsetWidth; no.classList.add(classe); };
+  partida.ferimentos((id, x, z, dano) => {
+    const h = partida.herois.get(id);
+    if (h) subir(x + Math.random() - 0.5, (h.y ?? 0) + h.f.altura, z, dano < 0 ? 'cura' : id === eu ? 'meu' : 'dano', `${dano < 0 ? '+' : ''}${Math.abs(Math.round(dano))}`);
+  });
 
   const etiquetas = new Map();
   function pintarNomes() {
     for (const h of partida.herois.values()) {
       let no = etiquetas.get(h.id);
-      if (!no) { no = el('span', { class: 'nome', style: { '--cor': CORES[h.id - 1] } }, jogadores[h.id - 1].nome); etiquetas.set(h.id, no); nomes.append(no); }
-      const p = h.visto && partida.naTela(h.x, 4.3, h.z);
+      if (!no) { no = el('span', { class: 'nome', style: { '--cor': CORES[h.id - 1] } }, jogadores[h.id - 1].nome); etiquetas.set(h.id, no); soltos.append(no); }
+      const p = h.visto && partida.naTela(h.x, (h.y ?? 0) + h.f.altura + 0.95, h.z);
       no.hidden = !p || p.atras;
       if (!no.hidden) no.style.transform = `translate(${p.x}px, ${p.y}px) translate(-50%, -100%)`;
     }
   }
 
+  // ---- primeiros passos: cada um some quando é feito
+  const meuTile = (tipos) => {
+    const h = partida.heroi();
+    if (!h?.visto) return -1;
+    let melhor = -1;
+    let menor = Infinity;
+    for (const i of grade.validos) { const d = Math.hypot(grade.X[i] - h.x, grade.Z[i] - h.z); if (d < menor && partida.donoDoTile(i) === eu && tipos.includes(partida.tipoTile(i)) && !v().predios.has(i) && !v().coisas.has(i)) { menor = d; melhor = i; } }
+    return melhor;
+  };
+  const fazer = (tipos, tipo) => () => { const i = meuTile(tipos); if (i >= 0) P.escolher(i, tipo); };
+  function bandeiraPerto() {
+    const h = partida.heroi();
+    const livres = mapa.bases.slice(mapa.nexos).filter((_, n) => v().bandeiras.get(n)?.dono !== eu);
+    const [i] = livres.sort((a, b) => Math.hypot(grade.X[a] - h.x, grade.Z[a] - h.z) - Math.hypot(grade.X[b] - h.x, grade.Z[b] - h.z));
+    if (i !== undefined) P.espiar(grade.X[i], grade.Z[i]);
+  }
+  const PASSOS = [
+    ['serraria', 'construir', 'Toque numa árvore sua e faça uma serraria', fazer(['arvore'], 'serraria')],
+    ['horta', 'c', 'Faça uma horta na terra: tropa precisa comer', fazer(['terra', 'grama'], 'horta')],
+    ['quartel', 'tropas', 'Faça um quartel para treinar soldados', fazer(['grama', 'terra'], 'quartel')],
+    ['bandeira', 'bandeira', 'Vá até uma bandeira e fique no círculo', bandeiraPerto],
+    ['ataque', 'atacar', 'Abra Tropas e mande atacar o rival', () => P.comandar()],
+  ];
+  let aprendeu = ler('aprendeu', false);
+  const formar = () => { aprendeu = true; guardar('aprendeu', true); faixa.definirMeta(null); };
+  function pintarMeta() {
+    if (aprendeu) return;
+    const feito = new Set();
+    for (const c of v().predios.values()) if (c.dono === eu) { feito.add(c.tipo); if (c.modo === 'atacar') feito.add('ataque'); }
+    for (const b of v().bandeiras.values()) if (b.dono === eu) feito.add('bandeira');
+    const k = PASSOS.findIndex(([id]) => !feito.has(id));
+    if (k < 0) { formar(); avisar('Agora é com você! Derrube o nexus rival', { icone: 'nexo', tom: 'ouro', nivel: 3, dura: 4 }); return; }
+    const [id, ic, texto, tocar] = PASSOS[k];
+    faixa.definirMeta(comandando() || folha.tile >= 0 || v().eu.morto ? null : { chave: id, texto: `${k + 1}/${PASSOS.length} ${texto}`, icone: ic, tocar, dispensar: formar, rotulo: 'Dispensar dicas' });
+  }
+
+  // ---- comando, morte e plateia
+  function pintarModo() {
+    raiz.classList.toggle('atacando', comando.modo === 'atacar');
+    raiz.classList.toggle('defendendo', comando.modo === 'defender');
+    if (!comandando()) { faixa.tirar('comando'); return; }
+    if (comando.quarteis().length) avisar(comando.modo === 'atacar' ? 'Toque onde atacar' : 'Toque onde defender', { chave: 'comando', icone: comando.modo, nivel: 2.5, dura: 9999 });
+  }
+  function assistir() {
+    P.sairDoComando(); P.escolher(-1);
+    raiz.classList.add('assistindo');
+    visor.modoLivre(true); visor.aproximar(0.62);
+    const vivos = () => jogadores.map((_, k) => k + 1).filter((id) => id !== eu && !v().fora.includes(id));
+    const quem = el('div', { class: 'quem-vejo' });
+    const ir = (d) => { const l = vivos(); if (!l.length) return; seguindo = l[(l.indexOf(seguindo) + d + l.length) % l.length]; quem.replaceChildren(miniatura(jogadores[seguindo - 1].heroi, CORES[seguindo - 1], 44), el('b', {}, jogadores[seguindo - 1].nome)); som.aviso('toque'); };
+    const sair = botao('noite', () => {}, 'Sair');
+    emDoisPassos(sair, 'Sair?', () => ao.desistir(), () => som.aviso('toque'));
+    plateia.replaceChildren(redondo('esquerda', 'Rival anterior', () => ir(-1)), quem, redondo('direita', 'Próximo rival', () => ir(1)), sair);
+    plateia.hidden = false;
+    seguindo = 0;
+    ir(1);
+  }
+
+  const onde = (e) => ({ x: e.x, z: e.z });
+  const nomeDe = (id) => jogadores[id - 1]?.nome ?? 'Alguém';
+  const EVENTOS = {
+    nao(e) { som.aviso('nao'); avisar(NAO[e.motivo] ?? 'Não deu', { chave: 'nao', nivel: 3, dura: 1.6 }); },
+    rendeu(e) { ganhou(e.r, e.n, e.x, e.z); som.aviso('rendeu', 0.12); },
+    colheu(e) { ganhou(e.r, e.n, e.x, e.z); som.aviso('colheu', 0.12); },
+    saque(e) {
+      if (e.dono !== eu) return;
+      som.aviso('saque');
+      Object.entries(e.g).forEach(([r, n], k) => setTimeout(() => { if (r === 'vida') subir(e.x, partida.altura(e.x, e.z) + 2.6, e.z, 'cura', 'Vida!'); else ganhou(r, n, e.x, e.z); }, k * 160));
+    },
+    bau(e) { som.aviso('bau'); avisar('Apareceu um tesouro!', { icone: 'tesouro', tom: 'ouro', dura: 4, onde: onde(e) }); },
+    tesouro(e) { if (e.dono === eu) { som.aviso('tesouro'); avisar('Tesouro seu! Força por 10 segundos', { icone: 'tesouro', tom: 'ouro', nivel: 3, dura: 3 }); } else avisar(`${nomeDe(e.dono)} pegou o tesouro`, { icone: 'tesouro', nivel: 5, dura: 2 }); },
+    tomou(e) { if (e.dono === eu) { som.aviso('tomou'); avisar('Bandeira sua! O terreno em volta também', { icone: 'bandeira', tom: 'ouro' }); } else avisar(`${nomeDe(e.dono)} tomou uma bandeira`, { icone: 'bandeira', nivel: 5, dura: 2 }); },
+    perdeu(e) { if (e.dono !== eu) return; som.aviso('perdeu'); minimapa.alertar(e.x, e.z); avisar('Você perdeu uma bandeira!', { icone: 'bandeira', tom: 'perigo', nivel: 2, dura: 5, onde: onde(e) }); },
+    alarme() { const i = mapa.bases[eu - 1]; som.aviso('alarme'); minimapa.alertar(grade.X[i], grade.Z[i]); avisar('Seu nexus está sendo atacado!', { chave: 'alarme', icone: 'nexo', tom: 'perigo', nivel: 1, dura: 4, onde: { x: grade.X[i], z: grade.Z[i] } }); },
+    eliminado(e) { if (e.dono === eu) avisar('Seu nexus caiu. Agora você assiste', { icone: 'caveira', tom: 'perigo', nivel: 1, dura: 5 }); else avisar(`${nomeDe(e.dono)} está fora do jogo`, { icone: 'caveira', tom: 'ouro', nivel: 3, dura: 4 }); },
+    nivel(e) { if (e.dono === eu) { som.aviso('nivel'); avisar(`Nível ${e.n}! Mais vida e mais dano`, { icone: 'producao', tom: 'ouro' }); } },
+    morte(e) { if (e.c === 'h' && e.dono === eu) som.aviso('morri'); },
+    renasceu(e) { if (e.dono === eu) som.aviso('renasci'); },
+    obra(e) { if (e.dono === eu) som.aviso('obra'); },
+    pronto(e) { if (e.dono === eu) som.aviso('pronto'); },
+    melhorou(e) { if (e.dono === eu) som.aviso('melhorou'); },
+  };
+
+  function vigiarObra() {
+    const { tarefa } = v().eu;
+    if (tarefa >= 0 && !indo) avisar('Indo construir', { chave: 'obra', icone: 'construir', nivel: 3, dura: 9999, dispensar: () => ao.largar(), rotulo: 'Desistir da obra' });
+    if (tarefa < 0 && indo) { faixa.tirar('obra'); if (!v().predios.has(obra?.i) && !v().eu.morto) avisar('Obra cancelada', { nivel: 4, dura: 1.6, icone: 'construir' }); obra = null; }
+    indo = tarefa >= 0;
+  }
+  let bandeirasEmDisputa = new Set();
+  function vigiarBandeiras() {
+    const agora = new Set();
+    for (const b of v().bandeiras.values()) if (b.dono === eu && (b.disputa || b.posse < 0.9) && b.tomando !== eu) agora.add(b.n);
+    for (const n of agora) if (!bandeirasEmDisputa.has(n)) { const i = mapa.bases[mapa.nexos + n]; minimapa.alertar(grade.X[i], grade.Z[i]); avisar('Estão tomando sua bandeira!', { chave: `disputa${n}`, icone: 'bandeira', tom: 'perigo', nivel: 2, dura: 5, onde: { x: grade.X[i], z: grade.Z[i] } }); }
+    bandeirasEmDisputa = agora;
+  }
+  let hora = 0;
+  function vigiarHora(t) {
+    if (t >= REGRAS.horaFinal - 30 && hora < 1) { hora = 1; if (t < REGRAS.horaFinal) avisar('Falta meio minuto para a hora final', { icone: 'relogio', tom: 'ouro', nivel: 3, dura: 4 }); }
+    if (t >= REGRAS.horaFinal && hora < 2) { hora = 2; tempo.classList.add('final'); avisar('Hora final! Construção cai cada vez mais fácil', { icone: 'relogio', tom: 'ouro', nivel: 3, dura: 5 }); }
+  }
+
   let ultima = 0;
   const P = {
-    avisar, subir,
-    get comando() { return comando; },
-    get tile() { return tile; },
-    escolher(i) { tile = i; partida.selecionar(i); if (i >= 0) som.aviso('abrir'); pintarFolha(true); },
+    avisar,
+    get comando() { return comandando(); },
+    get tile() { return folha.tile; },
+    get assistindo() { return !!v()?.eu.fora; },
+    usar: (n) => habs.usar(n),
+    espiar(x, z) {
+      som.aviso('toque');
+      if (visor.livre) { seguindo = 0; visor.irPara(x, z); return; }
+      const h = partida.heroi();
+      if (!h) return;
+      visor.desviar(x - h.x, z - h.z);
+      espiando = ESPIA;
+    },
+    escolher(i, tipo) {
+      if (i < 0 && folha.tile < 0) return;
+      espiando = 0;
+      folha.abrir(i, tipo);
+      raiz.classList.toggle('com-folha', i >= 0);
+      if (i >= 0) { som.aviso('abrir'); raiz.style.setProperty('--folha', `${noFolha.offsetHeight}px`); }
+    },
     comandar(ids, modo) {
-      const q = quarteis();
-      comando = { ids: new Set(ids ?? q.map((c) => c.id)), modo: modo ?? 'atacar' };
-      comandoTexto = '';
-      tile = -1; partida.selecionar(-1); pintarFolha(true);
-      visor.modoLivre(true);
+      P.escolher(-1);
+      habs.soltarTudo();
+      comando.abrir(ids, modo);
       raiz.classList.add('comandando');
-      barraComando.hidden = false;
       som.aviso('abrir');
-      pintarComando();
+      pintarModo();
     },
-    sairDoComando() { if (!comando) return; comando = null; visor.modoLivre(false); raiz.classList.remove('comandando'); barraComando.hidden = true; partida.marcarOrdens([]); som.aviso('fechar'); },
+    sairDoComando() { if (!comandando()) return; comando.fechar(); raiz.classList.remove('comandando'); som.aviso('fechar'); pintarModo(); },
+    tocarMapa(i) {
+      const ordem = comando.tocar(i);
+      if (!ordem) return;
+      ao.ordem(ordem.ids, ordem.modo, i);
+      partida.sinalizar(i, ordem.modo === 'atacar' ? '#ff6b6b' : '#38c6f4');
+    },
+    // a mão no mapa cancela a volta automática e solta quem estava sendo seguido
+    mexeuNoMapa() { comando.ficar(); seguindo = 0; },
     direcional(d) { direcional.hidden = !d; if (d) { direcional.style.transform = `translate(${d.x0}px, ${d.y0}px)`; direcional.firstChild.style.transform = `translate(${d.x - d.x0}px, ${d.y - d.y0}px)`; } },
-    evento(e) {
-      if (e.e === 'nao') { som.aviso('nao'); avisar(NAO[e.motivo] ?? 'Não deu', 'perigo', 1500); } else if (e.e === 'rendeu' || e.e === 'colheu') { subir(`+${e.n} ${RECURSOS[e.r].icone}`, e.x, e.z); som.aviso(e.e, 0.12); } else if (e.e === 'tomou') {
-        if (e.dono === eu) { som.aviso('tomou'); avisar('🚩 Bandeira sua! O terreno em volta também', 'ouro'); } else avisar(`🚩 ${jogadores[e.dono - 1].nome} tomou uma bandeira`);
-      } else if (e.e === 'perdeu') { if (e.dono === eu) { som.aviso('perdeu'); avisar('Você perdeu uma bandeira!', 'perigo', 3500); } } else if (e.e === 'alarme') { som.aviso('alarme'); avisar('💎 Seu nexus está sendo atacado!', 'perigo', 3500); } else if (e.e === 'eliminado') {
-        if (e.dono === eu) avisar('Seu nexus caiu. Agora você assiste', 'perigo', 5000); else avisar(`${jogadores[e.dono - 1].nome} está fora do jogo`, 'ouro', 4000);
-      } else if (e.e === 'nivel' && e.dono === eu) { som.aviso('nivel'); avisar(`Nível ${e.n}! Mais vida e mais dano`, 'ouro'); } else if (e.e === 'morte' && e.c === 'h' && e.dono === eu) som.aviso('morri'); else if (e.e === 'renasceu' && e.dono === eu) som.aviso('renasci'); else if (e.dono === eu && ['obra', 'pronto', 'melhorou'].includes(e.e)) som.aviso(e.e);
-    },
+    evento(e) { EVENTOS[e.e]?.(e); },
     quadro(agora) {
       if (!v()) return;
+      const { eu: m, t } = v();
       pintarNomes();
-      const { eu: m, t: tt } = v();
-      habs.forEach((h, n) => {
-        const falta = m.rec[n];
-        const total = heroi.habilidades[n].recarga;
-        h.b.style.setProperty('--falta', falta / total);
-        h.falta.textContent = falta > 0 ? Math.ceil(falta) : '';
-        if ((falta <= 0) !== h.pronta) { h.pronta = falta <= 0; h.b.classList.toggle('gasta', !h.pronta); if (h.pronta) { h.b.classList.add('voltou'); setTimeout(() => h.b.classList.remove('voltou'), 400); } }
-      });
+      const h = partida.heroi();
+      habs.quadro(m, !!((h?.bits ?? 0) & BIT.gelo));
       vida.style.transform = `scaleX(${m.vida / m.vidaMax})`;
-      vida.parentElement.classList.toggle('critica', m.vida / m.vidaMax < 0.3);
-      if (agora - ultima < 0.2) return;
+      if (folha.tile >= 0) partida.projetar(folha.projeto(), folha.tile); else if (obra) partida.projetar(obra.tipo, obra.i); else partida.projetar('');
+      if (seguindo) { const r = partida.herois.get(seguindo); if (r?.visto) visor.irPara(r.x, r.z); }
+      const dt = agora - ultima;
+      if (dt < 0.12) return;
       ultima = agora;
-      vidaTexto.textContent = `${m.vida} / ${m.vidaMax}`;
-      xp.style.transform = `scaleX(${m.nivel >= 10 ? 1 : m.xp / (45 * m.nivel)})`;
-      nivel.textContent = m.nivel;
-      for (const r of Object.keys(RECURSOS)) rec[r].textContent = m[r];
-      pop.textContent = `${m.pop}/${TAMANHOS[mapa.tamanho].popMax}`;
-      tempo.textContent = relogio(tt);
-      morto.hidden = m.morto === 0;
-      if (m.morto > 0) morto.replaceChildren(el('b', {}, Math.ceil(m.morto)), t('voltando para casa…'));
-      if (m.morto < 0) morto.replaceChildren(t('👀 Assistindo. Use Tropas para voar pelo mapa'));
-      pintarFolha(false);
-      pintarComando();
-      pintarMeta();
-      minimapa.pintar(partida, eu, visor.foco);
+      const passou = Math.min(0.5, dt);
+      if (espiando > 0 && (espiando -= passou) <= 0) { if (folha.tile >= 0) P.escolher(folha.tile); else visor.desviar(); }
+      vida.parentElement.classList.toggle('critica', m.vida / m.vidaMax < 0.3);
+      escrever(vidaTexto, `${m.vida}/${m.vidaMax}`);
+      xp.style.transform = `scaleX(${m.nivel >= REGRAS.nivelMax ? 1 : m.xp / (REGRAS.xpNivel * m.nivel)})`;
+      escrever(nivel, m.nivel);
+      for (const r of Object.keys(RECURSOS)) escrever(contas[r].n, m[r]);
+      escrever(contas.tropas.n, `${m.pop}/${TAMANHOS[mapa.tamanho].popMax}`);
+      contas.c.no.classList.toggle('fome', comando.quarteis().some((c) => c.fome));
+      escrever(tempo, relogio(t));
+      const caido = m.morto > 0;
+      if (morto.hidden === caido) { morto.hidden = !caido; raiz.classList.toggle('caido', caido); document.body.classList.toggle('sem-cor', caido); if (caido) P.escolher(-1); }
+      if (caido) escrever(contagem, Math.ceil(m.morto));
+      if (m.fora && !raiz.classList.contains('assistindo')) assistir();
+      if (!m.fora) { vigiarObra(); vigiarBandeiras(); pintarMeta(); }
+      vigiarHora(t);
+      folha.atualizar(passou);
+      comando.atualizar(passou);
+      faixa.passar(passou);
+      minimapa.pintar(partida, eu, visor.foco, agora);
     },
-    fechar() { raiz.replaceChildren(); raiz.className = ''; },
+    fechar() { folha.desfazer(); document.body.classList.remove('sem-cor'); raiz.replaceChildren(); raiz.className = ''; },
   };
-  raiz.className = 'jogando';
   return P;
 }

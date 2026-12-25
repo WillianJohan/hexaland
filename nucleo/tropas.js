@@ -1,9 +1,10 @@
 // As tropas pensam sozinhas: enxergam até VISAO_TROPA tiles, brigam com o que veem e obedecem à ordem do quartel delas
 // (defender uma área ou atacar um ponto).
-import { atirar, avisar, dist, ferir, inimigoPerto, predioPerto } from './combate.js';
+import { atirar, avisar, dist, doAlto, ferir, inimigoPerto, predioPerto } from './combate.js';
 import { REGRAS, TROPAS, VISAO_TROPA, forcaTropa } from './dados.js';
 import { PASSO } from './hex.js';
 import { deslocar, soltar } from './movimento.js';
+import { seguir } from './rota.js';
 
 const VISTA = VISAO_TROPA * PASSO;
 const COLEIRA = 6 * PASSO; // quem defende não persegue além disto
@@ -16,7 +17,7 @@ export function criarTropa(mundo, casa) {
   const u = {
     id: mundo.novoId(), classe: 'u', tipo: tropa, dono: casa.dono, casa, x: casa.x + Math.cos(a) * 1.7, z: casa.z + Math.sin(a) * 1.7, rumo: a, raio: 0.45,
     vida: f.vida * k, vidaMax: f.vida * k, dano: f.dano * k, espera: 0, olhar: mundo.sorte() * 0.4, alvo: null,
-    escudo: 0, gelo: 0, lento: 0, intocavel: 0, ferido: -99, golpe: -99, canto: mundo.sorte() * Math.PI * 2, longe: 0.8 + mundo.sorte() * 3.2, partiu: false, andando: false,
+    escudo: 0, gelo: 0, lento: 0, furia: 0, oculto: false, intocavel: 0, ferido: -99, golpe: -99, canto: mundo.sorte() * Math.PI * 2, longe: 0.8 + mundo.sorte() * 3.2, partiu: false, andando: false,
   };
   soltar(u, mundo.mapa, mundo.solidos);
   mundo.tropas.push(u);
@@ -44,7 +45,7 @@ function podePartir(mundo, u) {
 
 export function passoTropa(mundo, u, dt) {
   const f = TROPAS[u.tipo];
-  for (const c of ['escudo', 'gelo', 'lento']) u[c] = Math.max(0, u[c] - dt);
+  for (const c of ['escudo', 'gelo', 'lento', 'furia']) u[c] = Math.max(0, u[c] - dt);
   u.andando = false;
   if (u.gelo > 0) return;
   u.espera -= dt;
@@ -57,7 +58,8 @@ export function passoTropa(mundo, u, dt) {
   }
   let vx = 0;
   let vz = 0;
-  if (u.alvo && (u.alvo.vida <= 0 || u.alvo.dono === u.dono)) u.alvo = null;
+  const ir = (p) => { const v = seguir(mundo, u, p); const d = dist(u, v) || 1; vx = (v.x - u.x) / d; vz = (v.z - u.z) / d; };
+  if (u.alvo && (u.alvo.vida <= 0 || u.alvo.dono === u.dono || u.alvo.oculto)) u.alvo = null;
   if (u.alvo) {
     const { alvo } = u;
     const dx = alvo.x - u.x;
@@ -66,19 +68,17 @@ export function passoTropa(mundo, u, dt) {
     u.rumo = Math.atan2(dz, dx);
     if (d - alvo.raio <= f.alcance) {
       if (u.espera <= 0) {
-        u.espera = f.ritmo;
+        u.espera = f.ritmo / (u.furia > 0 ? 1.5 : 1);
         u.golpe = mundo.tempo;
         if (f.tiro) atirar(mundo, u, alvo, f.tiro, u.dano, { predio: f.predio, area: f.area });
-        else ferir(mundo, alvo, u.dano, u, { predio: f.predio });
+        else ferir(mundo, alvo, u.dano * doAlto(mundo, u, alvo), u, { predio: f.predio });
       }
-    } else { vx = dx / d; vz = dz / d; }
+    } else ir(alvo);
   } else {
     const indo = ordem.modo === 'atacar' && podePartir(mundo, u);
     const meta = indo || ordem.modo === 'defender' ? ordem : u.casa;
-    const mx = meta.x + Math.cos(u.canto) * u.longe - u.x;
-    const mz = meta.z + Math.sin(u.canto) * u.longe - u.z;
-    const d = Math.hypot(mx, mz);
-    if (d > 0.7) { vx = mx / d; vz = mz / d; u.rumo = Math.atan2(vz, vx); u.travado = 0; }
+    const p = { x: meta.x + Math.cos(u.canto) * u.longe, z: meta.z + Math.sin(u.canto) * u.longe };
+    if (dist(u, p) > 0.7) { ir(p); u.rumo = Math.atan2(vz, vx); }
   }
   // espaço entre companheiros, sem empurrão brusco
   const i = mundo.mapa.grade.em(u.x, u.z);

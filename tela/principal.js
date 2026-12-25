@@ -6,6 +6,7 @@ import { criarPartida } from './cena/partida.js';
 import { criarVitrine } from './cena/vitrine.js';
 import { criarControles } from './controles.js';
 import { criarCortina } from './interface/cortina.js';
+import { icone } from './interface/icones.js';
 import { criarPainel } from './interface/painel.js';
 import { criarTelas } from './interface/telas.js';
 import { guardar, ler } from './memoria.js';
@@ -33,32 +34,48 @@ let acabou = false;
 let ultimaVista = null; // chegou com a cortina fechando: espera a cena existir
 let fila = [];
 
+let tentativa = 0; // quem desistiu ou tentou de novo não é puxado pela resposta velha
 const telas = criarTelas($('telas'), {
   som, ler, guardar,
   ao: {
     heroi: (h) => vitrine.escolher(h),
     criar: async (o) => {
+      const minha = ++tentativa;
       try {
         const s = await criarAnfitriao({ nome: ler('nome', '') || 'Você', heroi: ler('heroi', 'espada'), ...o, ao: avisosDe() });
+        if (minha !== tentativa) { s.sair(); return; }
         sessao = s;
         if (o.emRede) telas.sala(s); else s.comecar();
-      } catch (e) { telas.entrada({ aviso: MOTIVOS[e.motivo] ?? 'Algo deu errado. Tente de novo.' }); }
+      } catch (e) { if (minha === tentativa) telas.erro(MOTIVOS[e.motivo] ?? 'Algo deu errado. Tente de novo.'); }
     },
     comecar: () => sessao.comecar(),
     entrar: async (codigo) => {
-      telas.aviso('Entrando…', `Procurando a sala ${codigo}.`, 'Cancelar', () => { desistiu = true; telas.entrada(); });
-      let desistiu = false;
+      const minha = ++tentativa;
       try {
         const s = await entrar({ codigo, nome: ler('nome', '') || 'Visita', heroi: ler('heroi', 'espada'), ao: avisosDe() });
-        if (desistiu) { s.sair(); return; }
+        if (minha !== tentativa) { s.sair(); return; }
         sessao = s;
         if (s.fase === 'sala') telas.sala(s);
-      } catch (e) { if (!desistiu) telas.entrada({ aviso: MOTIVOS[e.motivo] ?? 'Não deu para entrar.' }); }
+      } catch (e) { if (minha === tentativa) telas.erro(MOTIVOS[e.motivo] ?? 'Não deu para entrar.'); }
     },
+    desistir: () => { tentativa++; },
     sair: () => irParaInicio(),
     denovo: () => { if (sessao.emRede) { sessao.voltarParaSala(); voltarParaSala(); } else { sessao.voltarParaSala(); sessao.comecar(); } },
   },
 });
+
+let caiuEm = 0;
+let contando = 0;
+function religando(sim) {
+  const no = $('religando');
+  clearInterval(contando);
+  no.hidden = !sim;
+  if (!sim) return;
+  caiuEm = performance.now();
+  const dizer = () => { no.replaceChildren(icone('semconexao', 26), `Sem conexão, voltando… ${Math.round((performance.now() - caiuEm) / 1000)} s`); };
+  dizer();
+  contando = setInterval(dizer, 1000);
+}
 
 function avisosDe() {
   return {
@@ -67,7 +84,7 @@ function avisosDe() {
     vista: (v) => { if (partida && !montando) entregar(v); else { fila.push(...v.ev); ultimaVista = v; } },
     voltou: () => voltarParaSala(),
     caiu: (motivo) => { sessao = null; irParaInicio(MOTIVOS[motivo]); },
-    religando: (sim) => { $('religando').hidden = !sim; },
+    religando,
   };
 }
 
@@ -97,7 +114,7 @@ function montar(s, explorado) {
   ultimaVista = null;
   fila = [];
   s.pausar(true);
-  cortina.trocar({ desenho: 'espiral', abre: 'fecha', cor: 'campo', minimo: 1.7, cartao: () => telas.cartao(s) }, () => {
+  cortina.trocar({ desenho: 'espiral', abre: 'fecha', cor: 'campo', minimo: 2.4, cartao: () => telas.cartao(s) }, () => {
     telas.fechar();
     desmontar();
     vitrine.sair();
@@ -119,7 +136,7 @@ function irParaInicio(aviso) {
   const s = sessao;
   sessao = null;
   s?.sair();
-  $('religando').hidden = true;
+  religando(false);
   if (!partida && !cortina.ativa) { telas.entrada({ aviso }); return; }
   cortina.trocar({ desenho: 'onda', cor: 'ceu' }, () => { desmontar(); mostrarVitrine(); telas.entrada({ aviso }); som.musica('menu'); });
 }
@@ -129,63 +146,66 @@ function voltarParaSala() {
 
 const mandar = (c) => sessao?.comandar(c);
 const acoes = {
-  habilidade(n) { if (partida?.vista?.eu.rec[n] <= 0) mandar({ c: 'habilidade', n }); else som.aviso('nao', 0.3); },
-  construir(tipo, i) { mandar({ c: 'construir', tipo, i }); painel.escolher(-1); },
+  habilidade: (n, mira) => mandar({ c: 'habilidade', n, ...mira }),
+  construir: (tipo, i) => mandar({ c: 'construir', tipo, i }),
+  largar: () => mandar({ c: 'largar' }),
+  ordem(ids, modo, i) {
+    mandar({ c: 'ordem', ids, modo, i });
+    som.aviso('ordem');
+    painel.avisar(modo === 'atacar' ? 'Tropas a caminho!' : 'Vão guardar esse lugar', { chave: 'comando', icone: modo, nivel: 2.5, dura: 1.8 });
+  },
   // sem escolher tile: pega um livre do próprio terreno, o mais perto do herói
-  construirAqui() {
+  construirAqui(tipo) {
     const h = partida.heroi();
     const { grade } = sessao.mapa;
     const v = partida.vista;
     let melhor = -1;
-    if (h?.visto) grade.emVolta(grade.em(h.x, h.z), 9, (i) => { if (melhor < 0 && partida.donoDoTile(i) === sessao.eu && !v.predios.has(i) && ['grama', 'terra'].includes(partida.tipoTile(i))) melhor = i; });
-    if (melhor < 0) { som.aviso('nao'); painel.avisar('Chegue perto do seu terreno', 'perigo', 1800); return; }
+    if (h?.visto) grade.emVolta(grade.em(h.x, h.z), 14, (i) => { if (partida.donoDoTile(i) === sessao.eu && !v.predios.has(i) && !v.coisas.has(i) && ['grama', 'terra'].includes(partida.tipoTile(i)) && (melhor < 0 || longe(i, h) < longe(melhor, h))) melhor = i; });
+    if (melhor < 0) { som.aviso('nao'); painel.avisar('Chegue perto do seu terreno', { chave: 'nao', icone: 'construir', nivel: 3, dura: 1.8 }); return; }
     painel.sairDoComando();
-    painel.escolher(melhor);
+    painel.escolher(melhor, tipo);
   },
   melhorar: (id, trilha) => mandar({ c: 'melhorar', id, trilha }),
   demolir: (id) => mandar({ c: 'demolir', id }),
+  desistir: () => irParaInicio(),
   pausa() {
-    if (acabou || telas.aberta()) return;
+    if (acabou || !partida || telas.aberta() || cortina.ativa) return;
     pausado = true;
     sessao.pausar(true);
+    controles.soltarTudo();
     const s = sessao;
-    const voltar = () => { pausado = false; s.pausar(false); telas.fechar(); };
-    telas.pausa({ podePausar: s.podePausar() }, voltar, () => irParaInicio());
+    telas.pausa({ podePausar: s.podePausar() }, () => { pausado = false; s.pausar(false); telas.fechar(); }, () => irParaInicio());
   },
 };
+const longe = (i, h) => Math.hypot(sessao.mapa.grade.X[i] - h.x, sessao.mapa.grade.Z[i] - h.z);
 
 const jogando = () => !!partida && !telas.aberta() && !cortina.ativa;
 const controles = criarControles(canvas, {
   ativo: jogando,
   livre: () => visor.livre,
   aproximar: (f) => { if (partida) visor.aproximar(f); },
-  arrastar(dx, dy) { const k = visor.porPixel(canvas.clientHeight); visor.arrastar(-dx * k, -dy * k, sessao.mapa.grade.R * 3.3); },
-  tocar(x, y) {
-    if (!jogando()) return;
-    const p = palco.noChao(x, y);
-    const i = p ? sessao.mapa.grade.em(p.x, p.z) : -1;
-    if (painel.comando) {
-      if (i < 0 || !painel.comando.ids.size) { som.aviso('nao'); return; }
-      const { ids, modo } = painel.comando;
-      mandar({ c: 'ordem', ids: [...ids], modo, i });
-      partida.sinalizar(i, modo === 'atacar' ? '#ff4b4b' : '#2f8fff');
-      som.aviso('ordem');
-      painel.avisar(modo === 'atacar' ? '⚔️ Tropas a caminho!' : '🛡️ Vão guardar esse lugar', '', 1500);
-      return;
-    }
+  arrastar(dx, dy) { const k = visor.porPixel(canvas.clientHeight); painel.mexeuNoMapa(); visor.arrastar(-dx * k, -dy * k, sessao.mapa.grade.R * 3.3); },
+  encostar: (x, y) => (jogando() && partida.vista ? partida.tileNaTela(x, y) : -1),
+  tocar(i) {
+    if (!jogando() || painel.assistindo) return;
+    if (painel.comando) { painel.tocarMapa(i); return; }
     painel.escolher(i < 0 || i === painel.tile || !partida.explorado()[i] ? -1 : i);
   },
   tecla(codigo) {
-    if (!jogando()) { if (codigo === 'Escape' && pausado) { document.querySelector('#telas .principal')?.click(); return true; } return false; }
+    if (!jogando()) return codigo === 'Escape' && telas.voltar();
+    if (codigo === 'Escape' && !painel.comando && painel.tile < 0) { acoes.pausa(); return true; }
+    if (painel.assistindo) return false;
     const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(codigo);
     const m = ['KeyQ', 'KeyE', 'KeyR'].indexOf(codigo);
-    if (n >= 0 || m >= 0) { acoes.habilidade(Math.max(n, m)); return true; }
+    if (n >= 0 || m >= 0) { painel.usar(Math.max(n, m)); return true; }
     if (codigo === 'KeyT') { if (painel.comando) painel.sairDoComando(); else painel.comandar(); return true; }
     if (codigo === 'KeyB') { acoes.construirAqui(); return true; }
-    if (codigo === 'Escape') { if (painel.comando) painel.sairDoComando(); else if (painel.tile >= 0) painel.escolher(-1); else acoes.pausa(); return true; }
+    if (codigo === 'Escape') { if (painel.comando) painel.sairDoComando(); else painel.escolher(-1); return true; }
     return false;
   },
 });
+// saiu do navegador no meio da partida: sozinho, o jogo espera
+document.addEventListener('visibilitychange', () => { if (document.hidden && sessao?.podePausar()) acoes.pausa(); });
 
 let antes = performance.now();
 let t = 0;
@@ -201,7 +221,7 @@ function quadro(agora) {
     let d = { x: 0, z: 0 };
     if (jogando()) {
       d = controles.ler();
-      if (visor.livre) { if (d.x || d.z) visor.arrastar(d.x * dt * 45, d.z * dt * 45, sessao.mapa.grade.R * 3.3); d = { x: 0, z: 0 }; }
+      if (visor.livre) { if (d.x || d.z) { painel.mexeuNoMapa(); visor.arrastar(d.x * dt * 45, d.z * dt * 45, sessao.mapa.grade.R * 3.3); } d = { x: 0, z: 0 }; }
     }
     const texto = `${d.x.toFixed(2)} ${d.z.toFixed(2)}`;
     if (texto !== ultimaDirecao && sessao) { ultimaDirecao = texto; mandar({ c: 'mover', x: d.x, z: d.z }); if (painel.tile >= 0 && (d.x || d.z)) painel.escolher(-1); }
@@ -209,16 +229,19 @@ function quadro(agora) {
     if (sessao && !sessao.anfitriao) partida.definirAtraso(sessao.atraso);
     partida.atualizar(pausado && sessao?.podePausar() ? 0 : dt, t);
     const h = partida.heroi();
-    if (h?.visto) visor.seguir(h.x, h.z);
+    const { morto } = partida.vista.eu;
+    if (h?.visto) visor.seguir(h.x, h.z, h.y);
+    else if (morto > 0 && morto < 1.2) { const b = sessao?.mapa.bases[sessao.eu - 1]; if (b !== undefined) visor.seguir(sessao.mapa.grade.X[b], sessao.mapa.grade.Z[b]); } // já espera em casa
     visor.atualizar(dt, t);
+    palco.iluminar(visor.foco.x, visor.foco.z, visor.livre ? 60 : 34);
     som.ouvir(visor.foco.x, visor.foco.z);
     painel.direcional(controles.direcional());
-    painel.quadro(t);
+    painel.quadro(agora / 1000);
     const nexo = partida.vista.predios.get(sessao?.mapa.bases[sessao.eu - 1]);
     som.perigo(!!nexo && nexo.vida < 0.45);
-  } else vitrine.atualizar(dt, t);
+  } else { vitrine.atualizar(dt, t); palco.iluminar(0, 0, 14); }
+  if (!cortina.ativa) palco.medir(cru); // antes de desenhar: mudar a nitidez limpa o quadro
   palco.desenhar();
-  if (!cortina.ativa) palco.medir(cru);
   cortina.quadro(Math.min(0.15, cru)); // em aparelho lento a cortina pula quadros, mas não demora mais
 }
 

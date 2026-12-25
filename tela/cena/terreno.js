@@ -1,88 +1,106 @@
 // O tabuleiro: tiles, mato, árvores e pedras, as nuvens do que não se explorou e a cerquinha de cada território.
 import { PASSO } from '../../nucleo/hex.js';
-import { ARVORE, GRAMA, PEDRA, PRACA, TERRA } from '../../nucleo/mapa.js';
+import { ARVORE, GRAMA, LAGO, MOITA, PEDRA, PRACA, ROCHEDO, TERRA } from '../../nucleo/mapa.js';
 import { criarSorte } from '../../nucleo/sorte.js';
-import { Lote, THREE, TIME, bola, cone, juntar, nevoa, peca, pedrinha, tubo } from './base.js';
+import { AGUA } from './altura.js';
+import { Lote, THREE, juntar, nevoa, peca, tubo } from './base.js';
+import { CENARIO_3D } from './modelos-cenario.js';
 
-const VERDES = ['#8fd94f', '#84d047', '#9be25a'];
-const MARRONS = ['#d9a066', '#d0955a', '#e0aa72'];
+// quanto mais alto o tile, mais claro: o degrau se lê de relance mesmo de cima
+const VERDES = [['#8ccb5c', '#85c556'], ['#a4d667', '#9dd061'], ['#c0e27a', '#b8dc73']];
+const TERRAS = [['#e6bf84', '#dfb67b'], ['#efcd97', '#e9c58d'], ['#f7dcae', '#f1d4a4']];
 
-const tile = () => juntar([
-  peca(tubo(1.86, 2.0, 0.2, 6), TIME, { y: -0.1 }),
-  peca(tubo(2.0, 1.94, 2.4, 6), '#c98d5a', { y: -1.42 }),
-]);
-const arvoreRedonda = () => juntar([
-  peca(tubo(0.2, 0.28, 1, 7), '#9a5f34', { y: 0.5 }),
-  peca(bola(0.95, 10), '#3fae3f', { y: 1.65, sy: 0.92 }), peca(bola(0.62, 9), '#56c94a', { x: 0.45, y: 1.95, z: 0.4 }), peca(bola(0.55, 9), '#6bd956', { x: -0.35, y: 2.25, z: 0.05 }),
-  peca(bola(0.13, 6), '#ff5a4d', { x: 0.7, y: 1.5, z: 0.6 }), peca(bola(0.13, 6), '#ff5a4d', { x: -0.3, y: 1.6, z: 0.88 }),
-]);
-const pinheiro = () => juntar([
-  peca(tubo(0.18, 0.26, 0.8, 7), '#8a5230', { y: 0.4 }),
-  peca(cone(1.05, 1.3, 8), '#2f9455', { y: 1.25 }), peca(cone(0.82, 1.15, 8), '#38a861', { y: 2 }), peca(cone(0.55, 0.95, 8), '#4abf70', { y: 2.7 }),
-]);
-const pedra = () => juntar([
-  peca(pedrinha(0.92), '#a9b4c6', { y: 0.55, sy: 0.95, ry: 0.4 }), peca(pedrinha(0.58), '#c3cddc', { x: 0.75, y: 0.35, z: 0.45, ry: 1 }), peca(pedrinha(0.48), '#93a0b5', { x: -0.7, y: 0.3, z: 0.5, rx: 0.5 }),
-  peca(new THREE.OctahedronGeometry(0.2), '#7fe3ff', { x: 0.25, y: 1.2, z: 0.45, rz: 0.4 }),
-]);
-const tufo = () => juntar([-0.35, 0, 0.35].map((a, k) => peca(cone(0.09, 0.42, 4), k === 1 ? '#5fb834' : '#74c93f', { x: a * 0.45, y: 0.18, rz: -a })));
-const flor = () => juntar([
-  peca(tubo(0.03, 0.03, 0.3, 4), '#4fa52e', { y: 0.15 }), peca(bola(0.09, 6), '#ffd23f', { y: 0.36 }),
-  ...[0, 1, 2, 3, 4].map((k) => peca(bola(0.085, 5), TIME, { x: Math.cos(k * 1.256) * 0.13, y: 0.34, z: Math.sin(k * 1.256) * 0.13 })),
-]);
-
-const nuvem = () => juntar([peca(bola(1.75, 8), '#ffffff', { sy: 0.6 }), peca(bola(1.1, 7), '#f3f9ff', { x: 1, y: 0.35, z: 0.5, sy: 0.7 })]);
-
-export function criarTerreno(cena, mapa) {
-  const { grade, tiles } = mapa;
+export function criarTerreno(cena, mapa, altura) {
+  const { grade, tiles, niveis } = mapa;
   const grupo = new THREE.Group();
   cena.add(grupo);
   const n = grade.validos.length;
-  const chao = new Lote(grupo, tile(), n, { comNevoa: true, time: true });
-  const quantas = (t) => Math.max(1, grade.validos.filter((i) => tiles[i] === t).length);
-  const redondas = new Lote(grupo, arvoreRedonda(), quantas(ARVORE), { comNevoa: true, tracar: 0.05 });
-  const pinhos = new Lote(grupo, pinheiro(), quantas(ARVORE), { comNevoa: true, tracar: 0.05 });
-  const pedras = new Lote(grupo, pedra(), quantas(PEDRA), { comNevoa: true, tracar: 0.05 });
-  const tufos = new Lote(grupo, tufo(), n, { comNevoa: true });
-  const flores = new Lote(grupo, flor(), n, { comNevoa: true, time: true });
-  const cerca = new Lote(grupo, juntar([peca(tubo(0.09, 0.09, 1.86, 5), '#ffffff', { rx: Math.PI / 2, y: 0.12 })]), n * 3, { comNevoa: true });
-  const nuvens = new Lote(grupo, nuvem(), n, { material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#7fa6cf', emissiveIntensity: 0.35 }) });
+  const quantos = (t) => Math.max(1, grade.validos.filter((i) => tiles[i] === t).length);
+  const novo = (nome, max, o) => new Lote(grupo, CENARIO_3D[nome](), max, { comNevoa: true, recebe: true, ...o });
+  const chao = novo('tile', n, { time: true, sombra: true });
+  const agua = novo('agua', quantos(LAGO));
+  const beiras = novo('beira', quantos(LAGO) * 6);
+  const brilhos = novo('brilho', quantos(LAGO) * 2);
+  const vitorias = novo('vitoria', quantos(LAGO));
+  const redondas = novo('redonda', quantos(ARVORE), { tracar: 0.05 });
+  const pinhos = novo('pinho', quantos(ARVORE), { tracar: 0.05 });
+  const pedras = novo('pedra', quantos(PEDRA), { tracar: 0.05 });
+  const rochedos = novo('rochedo', quantos(ROCHEDO), { tracar: 0.06 });
+  const moitas = novo('moita', quantos(MOITA), { tracar: 0.045 });
+  const tufos = novo('tufo', n);
+  const flores = novo('flor', n, { time: true });
+  const cerca = new Lote(grupo, juntar([peca(tubo(0.09, 0.09, 1.86, 5), '#ffffff', { rx: Math.PI / 2, y: 0.1 })]), n * 3, { comNevoa: true });
+  const nuvens = new Lote(grupo, CENARIO_3D.nuvem(), n, { material: new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#7fa6cf', emissiveIntensity: 0.35 }) });
 
   // a mesma semente de enfeite em todo aparelho
   const enfeite = new Float32Array(grade.total);
   const sorte = criarSorte(n * 7 + tiles[grade.validos[9]]);
   for (const i of grade.validos) enfeite[i] = sorte();
 
-  chao.comecar(); tufos.comecar(); flores.comecar();
+  for (const l of [chao, tufos, flores, agua, vitorias]) l.comecar();
+  const lagos = grade.validos.filter((i) => tiles[i] === LAGO);
   for (const i of grade.validos) {
     const e = enfeite[i];
-    const k = Math.floor(e * 2.99);
-    const cor = tiles[i] === TERRA ? MARRONS[k] : tiles[i] === PRACA ? '#f0dcae' : tiles[i] === PEDRA ? '#b9cf8a' : VERDES[k];
-    chao.por(grade.X[i], 0, grade.Z[i], { tinta: cor });
+    const k = e > 0.5 ? 1 : 0;
+    const y = altura.doTile(i);
+    if (tiles[i] === LAGO) { agua.por(grade.X[i], AGUA, grade.Z[i]); if (e > 0.62) vitorias.por(grade.X[i] + e - 0.5, AGUA + 0.05, grade.Z[i] - e + 0.4, { rumo: e * 9, s: 0.8 + e * 0.5 }); continue; }
+    const cor = tiles[i] === TERRA ? TERRAS[niveis[i]][k] : tiles[i] === PRACA ? '#f3deb0' : tiles[i] === PEDRA ? '#c9cf9f' : tiles[i] === ROCHEDO ? '#d98f68' : tiles[i] === MOITA ? '#5fb04c' : VERDES[niveis[i]][k];
+    chao.por(grade.X[i], y, grade.Z[i], { tinta: cor });
     if (tiles[i] !== GRAMA) continue;
     const a = e * 40;
-    tufos.por(grade.X[i] + Math.cos(a) * 1.1, 0, grade.Z[i] + Math.sin(a) * 1.1, { rumo: a, s: 0.9 + e * 0.5 });
-    if (e > 0.7) flores.por(grade.X[i] - Math.cos(a) * 0.9, 0, grade.Z[i] - Math.sin(a * 1.3) * 0.9, { tinta: ['#ff8fc7', '#ffffff', '#b79bff'][Math.floor(e * 100) % 3], s: 1.1 });
+    if (e < 0.55) tufos.por(grade.X[i] + Math.cos(a) * 1.1, y, grade.Z[i] + Math.sin(a) * 1.1, { rumo: a, s: 0.9 + e * 0.5 });
+    if (e > 0.8) flores.por(grade.X[i] - Math.cos(a) * 0.9, y, grade.Z[i] - Math.sin(a * 1.3) * 0.9, { tinta: ['#ff8fc7', '#ffffff', '#b79bff'][Math.floor(e * 100) % 3], s: 1.1 });
   }
-  chao.fim(); tufos.fim(); flores.fim();
+  for (const l of [chao, tufos, flores, agua, vitorias]) l.fim();
+
+  function ondular(t) {
+    beiras.comecar(); brilhos.comecar();
+    for (const i of lagos) {
+      if (longe(i)) continue;
+      grade.vizinhos[i].forEach((v, k) => {
+        if (v >= 0 && tiles[v] === LAGO) return;
+        const a = (k * Math.PI) / 3;
+        const d = PASSO * (0.455 + Math.sin(t * 1.7 + i + k) * 0.018);
+        beiras.por(grade.X[i] + Math.cos(a) * d, AGUA + 0.03, grade.Z[i] + Math.sin(a) * d, { rumo: a });
+      });
+      for (const l of [0, 1]) { const f = (t * 0.35 + enfeite[i] * 5 + l * 0.5) % 1; brilhos.por(grade.X[i] - 0.7 + f * 1.1 + l * 0.3, AGUA + 0.04, grade.Z[i] - 0.6 + l * 1.1, { s: Math.sin(f * Math.PI) }); }
+    }
+    beiras.fim(); brilhos.fim();
+  }
 
   // só desenha o que está perto de onde a câmera olha
   const olho = { x: 0, z: 0, raio: 45 };
   const longe = (i, folga = 0) => Math.hypot(grade.X[i] - olho.x, grade.Z[i] - olho.z) > olho.raio + folga;
   let ocupado = () => false;
   function plantas() {
-    for (const l of [redondas, pinhos, pedras]) l.comecar();
+    for (const l of [redondas, pinhos, pedras, rochedos]) l.comecar();
     for (const i of grade.validos) {
-      if ((tiles[i] !== ARVORE && tiles[i] !== PEDRA) || longe(i, 8) || ocupado(i)) continue;
+      const t = tiles[i];
+      if ((t !== ARVORE && t !== PEDRA && t !== ROCHEDO) || longe(i, 8) || ocupado(i)) continue;
       const e = enfeite[i];
       const o = { rumo: e * 6.28, s: 0.92 + e * 0.28 };
       const x = grade.X[i];
       const z = grade.Z[i];
-      if (tiles[i] === ARVORE) (e < 0.6 ? redondas : pinhos).por(x, 0, z, o);
-      else if (tiles[i] === PEDRA) pedras.por(x, 0, z, o);
+      const y = altura.doTile(i);
+      if (t === ARVORE) (e < 0.6 ? redondas : pinhos).por(x, y, z, o);
+      else if (t === PEDRA) pedras.por(x, y, z, o);
+      else rochedos.por(x, y - 0.05, z, { rumo: Math.floor(e * 6) * (Math.PI / 3), sy: 0.8 + e * 0.5 });
     }
-    for (const l of [redondas, pinhos, pedras]) l.fim();
+    for (const l of [redondas, pinhos, pedras, rochedos]) l.fim();
   }
   plantas();
+  const tilesMoita = grade.validos.filter((i) => tiles[i] === MOITA);
+  // `mexidas`: tile -> quanto alguém remexe ali; `aberta`: a moita onde o próprio herói está, que baixa para ele aparecer
+  function moitar(t, mexidas, aberta) {
+    moitas.comecar();
+    for (const i of tilesMoita) {
+      if (longe(i, 4) || ocupado(i)) continue;
+      const e = enfeite[i];
+      const m = mexidas.get(i) ?? 0;
+      moitas.por(grade.X[i], altura.doTile(i), grade.Z[i], { rumo: e * 6.28, sx: 1.02, sz: 1.02, sy: (0.92 + e * 0.22) * (i === aberta ? 0.5 : 1), rola: Math.sin(t * 1.6 + e * 9) * 0.035 + Math.sin(t * 17 + e) * 0.07 * m, tomba: Math.sin(t * 15) * 0.06 * m });
+    }
+    moitas.fim();
+  }
 
   // névoa: anda devagar até o valor certo, para a área abrir com graça
   const dados = new Uint8Array(grade.total * 2);
@@ -101,7 +119,7 @@ export function criarTerreno(cena, mapa) {
       const s = 1 - abrir[i];
       if (s <= 0.01 || longe(i)) continue;
       const e = enfeite[i];
-      nuvens.por(grade.X[i], 1.5 + e * 0.9 + Math.sin(t * 0.8 + e * 30) * 0.12 + (1 - s) * 1.5, grade.Z[i], { rumo: e * 6.28, s: s * (0.95 + e * 0.35) });
+      nuvens.por(grade.X[i], altura.doTile(i) + 1.5 + e * 0.9 + Math.sin(t * 0.8 + e * 30) * 0.12 + (1 - s) * 1.5, grade.Z[i], { rumo: e * 6.28, s: s * (0.95 + e * 0.35) });
     }
     nuvens.fim();
   }
@@ -114,14 +132,14 @@ export function criarTerreno(cena, mapa) {
       grade.vizinhos[i].forEach((v, k) => {
         if (v >= 0 && donoDe(v) === d) return;
         const a = (k * Math.PI) / 3; // os vizinhos estão em ordem de ângulo, de 60 em 60 graus
-        cerca.por(grade.X[i] + Math.cos(a) * PASSO * 0.47, 0, grade.Z[i] + Math.sin(a) * PASSO * 0.47, { rumo: a, tinta: cores[d - 1] });
+        cerca.por(grade.X[i] + Math.cos(a) * PASSO * 0.47, altura.doTile(i), grade.Z[i] + Math.sin(a) * PASSO * 0.47, { rumo: a, tinta: cores[d - 1] });
       });
     }
     cerca.fim();
   }
 
   return {
-    grupo, cercar,
+    grupo, cercar, moitar,
     ocupar(fn) { ocupado = fn; plantas(); },
     olhar(x, z, raio) {
       const mudou = raio !== olho.raio || Math.hypot(x - olho.px, z - olho.pz) > 7;
@@ -146,6 +164,7 @@ export function criarTerreno(cena, mapa) {
         for (const i of grade.validos) abrir[i] = dados[i * 2] / 255;
       }
       pintarNuvens(t);
+      ondular(t);
     },
     desfazer() {
       cena.remove(grupo);

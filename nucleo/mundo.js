@@ -2,9 +2,10 @@
 // a partida e no Node, nos testes.
 import { criarBandeira, passoBandeira, perderBandeira } from './bandeiras.js';
 import { passoBot } from './bot.js';
-import { avisar, passoProjeteis, passoZonas, repartirCelas } from './combate.js';
+import { criarCoisa, passoCoisas } from './achados.js';
+import { avisar, esconder, passoProjeteis, passoZonas, repartirCelas } from './combate.js';
 import { cairPredio, criarNexo, passoPredio } from './construcoes.js';
-import { CONSTRUCOES, DIFICULDADES, REGRAS, TROPAS, maxTropas } from './dados.js';
+import { CONSTRUCOES, DIFICULDADES, REGRAS, TESOURO, TROPAS, maxTropas } from './dados.js';
 import { criarHeroi, ganharXp, matarHeroi, passoHeroi } from './herois.js';
 import { RAIO_SOLIDO, gerarMapa } from './mapa.js';
 import { criarSorte } from './sorte.js';
@@ -19,7 +20,8 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
   let id = 100;
   const mundo = {
     mapa, semente, tempo: 0, passos: 0, sorte: criarSorte(semente ^ 0x5bd1e995), fim: null,
-    jogadores: [], predios: [], bandeiras: [], tropas: [], voando: [], zonas: [], minas: [], eventos: [],
+    jogadores: [], predios: [], bandeiras: [], tropas: [], voando: [], zonas: [], minas: [], coisas: [], eventos: [],
+    coisaEm: new Array(mapa.grade.total).fill(null), versaoChao: 0, rotas: { versao: 0, campos: new Map() }, proximoBau: TESOURO.primeiro,
     predioEm: new Array(mapa.grade.total).fill(null), solidos: Float32Array.from(mapa.tiles, (t) => RAIO_SOLIDO[t]),
     donos: mapa.bases.map((_, k) => (k < jogadores.length ? k + 1 : 0)), // dono de cada base (nexus, depois bandeiras)
     celas: new Array(mapa.grade.total), ocupadas: [],
@@ -36,9 +38,10 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
   for (let k = jogadores.length; k < mapa.bases.length; k++) criarBandeira(mundo, mapa.bases[k], k - jogadores.length);
   mundo.jogadores = jogadores.map((d, k) => ({
     id: k + 1, nome: d.nome, heroi: d.heroi, bot: d.bot || '', mente: null, rec: { ...REGRAS.inicio }, pop: 0, fora: false, entrada: { x: 0, z: 0 }, h: null,
-    visao: criarVisao(mapa.grade), numeros: { abates: 0, herois: 0, mortes: 0, bandeiras: 0, obras: 0, tropas: 0, derrubou: 0 },
+    visao: criarVisao(mapa.grade), numeros: { abates: 0, herois: 0, mortes: 0, bandeiras: 0, obras: 0, tropas: 0, derrubou: 0, achados: 0 },
   }));
   for (const j of mundo.jogadores) j.h = criarHeroi(mundo, j, mundo.nexos[j.id - 1]);
+  for (const [tipo, i] of mapa.coisas) criarCoisa(mundo, tipo, i);
   for (const j of mundo.jogadores) atualizarVisao(mundo, j);
   return mundo;
 }
@@ -89,6 +92,7 @@ export function passo(mundo, dt = DT) {
   mundo.tempo += dt;
   mundo.passos++;
   repartirCelas(mundo);
+  esconder(mundo);
   for (const j of mundo.jogadores) j.pop = 0;
   for (const u of mundo.tropas) mundo.jogador(u.dono).pop++;
   for (const j of mundo.jogadores) {
@@ -101,6 +105,7 @@ export function passo(mundo, dt = DT) {
   for (const c of [...mundo.predios]) passoPredio(mundo, c, dt);
   passoProjeteis(mundo, dt);
   passoZonas(mundo, dt);
+  passoCoisas(mundo, dt);
   for (const b of mundo.bandeiras) passoBandeira(mundo, b, dt);
   enterrar(mundo);
   if (mundo.passos % 4 === 0 || mundo.fim) for (const j of mundo.jogadores) atualizarVisao(mundo, j);

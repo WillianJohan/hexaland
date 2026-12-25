@@ -1,110 +1,300 @@
-// As telas fora da partida: entrada, preparo, sala, ajuda, pausa e fim.
-import { CONSTRUCOES, CORES, DIFICULDADES, HEROIS, NOMES_CORES, TAMANHOS, TROPAS, heroiPorId } from '../../nucleo/dados.js';
-import { el, relogio } from './comum.js';
+// As telas fora da partida: entrada, ajuste, amigos, sala, ajuda, pausa e fim. A tela é montada uma vez; depois só muda o
+// que mudou, para nada pular embaixo do dedo.
+import { CORES, DIFICULDADES, HEROIS, TAMANHOS, heroiPorId } from '../../nucleo/dados.js';
+import { botao, el, emDoisPassos, escrever, girando, redondo, relogio, segmento } from './comum.js';
+import { icone, mapinha } from './icones.js';
+import { miniatura } from './miniaturas.js';
 
-const botao = (texto, fn, classe = 'principal', extra = {}) => el('button', { type: 'button', class: classe, onclick: fn, ...extra }, texto);
+const HEXAS = { pequeno: 7, medio: 13, grande: 19 };
+const LETRAS = 5; // do código da sala
+const limpar = (texto) => (texto.match(/[?&]sala=([a-z0-9]+)/i)?.[1] ?? texto).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, LETRAS);
+const DICAS = ['O baú dourado aparece no mapa de todo mundo. Corra!', 'De cima do morro seu golpe dói mais.', 'Na moita ninguém te vê, a não ser de perto.', 'Horta na terra rende quase o dobro.', 'Barril perto do rival? Acerte o barril.', 'Arraste o botão da habilidade para mirar.', 'Perdeu a bandeira? O que você fez ali desaba.'];
+const PAGINAS = [
+  ['Andar e bater', 'Arraste o dedo para andar. O herói bate sozinho em quem está perto.', (cor) => [miniatura('espada', cor, 150, { corpo: true }), icone('toque', 56)]],
+  ['Construir', 'Toque num pedaço do seu terreno e escolha o que fazer ali.', (cor) => [miniatura('serraria', cor, 110), miniatura('quartel', cor, 130), miniatura('torre', cor, 120)]],
+  ['Comida', 'Toda tropa come ao nascer. Sem horta, o quartel para.', (cor) => [miniatura('horta', cor, 130), icone('direita', 34), miniatura('soldado', cor, 100)]],
+  ['Bandeiras', 'Fique no círculo até encher. O terreno em volta vira seu.', (cor) => [miniatura('mastro', cor, 150)]],
+  ['Tropas', 'No botão Tropas você escolhe onde elas atacam ou defendem.', (cor) => [miniatura('soldado', cor, 96), miniatura('arqueiro', cor, 96), icone('atacar', 60)]],
+  ['Achados', 'Quebre caixotes, abra baús e use moitas e morros a seu favor.', (cor) => [miniatura('caixote', cor, 90), miniatura('bau', cor, 130), miniatura('moita', cor, 90)]],
+];
 
 export function criarTelas(raiz, { som, ler, guardar, ao }) {
-  const mostrar = (classe, ...nos) => { raiz.className = classe; raiz.replaceChildren(...nos); raiz.scrollTop = 0; };
+  let sala = null; // { s, pintar }
+  let entrada = null; // { carregar, erro }
+  let link = '';
+  let rascunho = '';
+  let aoVoltar = null; // o que o Esc faz
   const toque = (fn) => (...a) => { som.aviso('toque'); fn(...a); };
-  const botaoSom = () => { const b = el('button', { type: 'button', class: 'redondo', 'aria-label': 'Som', onclick: () => { b.textContent = som.alternar() ? '🔊' : '🔇'; } }, som.ligado ? '🔊' : '🔇'); return b; };
+  const mostrar = (classe, ...nos) => { sala = entrada = aoVoltar = null; raiz.className = classe; raiz.replaceChildren(...nos.filter(Boolean)); };
+  const meuHeroi = () => heroiPorId(ler('heroi', 'espada')) ?? HEROIS[0];
+  const corDoHeroi = (h) => CORES[HEROIS.indexOf(h)];
+  const ajuste = () => ({ tamanho: ler('tamanho', 'pequeno'), dificuldade: ler('dificuldade', 'facil') });
 
-  function escolhas(titulo, opcoes, atual, escolher) {
-    return el('div', { class: 'escolha' }, el('b', {}, titulo), el('div', { class: 'opcoes', style: { '--n': opcoes.length } }, opcoes.map(([id, nome, detalhe]) => el('button', { type: 'button', class: id === atual ? 'opcao ativa' : 'opcao', onclick: toque(() => escolher(id)) }, el('span', {}, nome), detalhe && el('small', {}, detalhe)))));
+  // uma folha por cima da tela; tocar fora fecha
+  function folha(classe, titulo, fechar, ...dentro) {
+    const sair = () => { fundo.classList.add('sai'); som.aviso('fechar'); setTimeout(() => fundo.remove(), 120); fechar?.(); };
+    const fundo = el('div', { class: 'fundo', onclick: (e) => { if (e.target === fundo) sair(); } }, el('section', { class: `folha-menu ${classe}`, role: 'dialog', 'aria-label': titulo }, el('header', {}, el('h2', {}, titulo), redondo('fechar', 'Fechar', sair)), ...dentro));
+    fundo.sair = sair;
+    raiz.append(fundo);
+    som.aviso('abrir');
+    return fundo;
   }
-  const opcoesTamanho = () => Object.entries(TAMANHOS).map(([id, t]) => [id, t.nome, `até ${t.vagas}`]);
 
-  function seletorHeroi(aoMudar) {
-    const caixa = el('div', { class: 'heroi' });
-    const pintar = () => {
-      const h = heroiPorId(ler('heroi', 'espada')) ?? HEROIS[0];
-      const trocar = (d) => toque(() => { const k = (HEROIS.indexOf(h) + d + HEROIS.length) % HEROIS.length; guardar('heroi', HEROIS[k].id); pintar(); aoMudar(HEROIS[k].id); });
-      caixa.replaceChildren(
-        el('div', { class: 'seletor' }, botao('‹', trocar(-1), 'redondo', { 'aria-label': 'Herói anterior' }), el('div', {}, el('h2', {}, h.nome), el('small', {}, `${h.icone} ${h.titulo}`)), botao('›', trocar(1), 'redondo', { 'aria-label': 'Próximo herói' })),
-        el('p', { class: 'frase' }, h.frase),
-        el('ul', { class: 'poderes' }, h.habilidades.map((a) => el('li', {}, el('i', {}, a.icone), el('div', {}, el('b', {}, a.nome), el('small', {}, a.texto))))),
-      );
+  function botaoSom() {
+    const desenho = () => icone(som.ligado.musica || som.ligado.efeitos ? 'som' : 'mudo', 24);
+    const b = redondo('som', 'Som', () => { som.alternar(); b.replaceChildren(desenho()); });
+    b.replaceChildren(desenho());
+    return b;
+  }
+
+  // ---- como joga
+  function deslizar(no, fn) {
+    let x0 = null;
+    no.addEventListener('pointerdown', (e) => { x0 = e.clientX; });
+    no.addEventListener('pointerup', (e) => { if (x0 !== null && Math.abs(e.clientX - x0) > 40) fn(e.clientX < x0 ? 1 : -1); x0 = null; });
+    no.addEventListener('pointercancel', () => { x0 = null; });
+  }
+  function ajuda() {
+    let k = 0;
+    const cor = corDoHeroi(meuHeroi());
+    const cena = el('div', { class: 'cena' });
+    const titulo = el('h3');
+    const texto = el('p');
+    const pontos = el('div', { class: 'pontos' }, PAGINAS.map(() => el('i')));
+    const proximo = botao('sol', toque(() => { if (k === PAGINAS.length - 1) f.sair(); else ir(k + 1); }));
+    const antes = redondo('esquerda', 'Anterior', toque(() => ir(k - 1)));
+    const ir = (n) => {
+      k = Math.max(0, Math.min(PAGINAS.length - 1, n));
+      const [t, d, fazer] = PAGINAS[k];
+      titulo.textContent = t; texto.textContent = d;
+      cena.replaceChildren(...fazer(cor));
+      [...pontos.children].forEach((p, i) => p.classList.toggle('sim', i === k));
+      proximo.textContent = k === PAGINAS.length - 1 ? 'Entendi' : 'Próximo';
+      antes.disabled = k === 0;
     };
-    pintar();
-    return caixa;
+    const f = folha('ajuda', 'Como joga', null, el('div', { class: 'pagina' }, cena, titulo, texto), pontos, el('footer', {}, antes, proximo));
+    deslizar(f.querySelector('.pagina'), (d) => ir(k + d));
+    ir(0);
   }
 
-  const T = {
-    entrada({ aviso = '', codigo = '' } = {}) {
-      const nome = el('input', { type: 'text', maxLength: 14, placeholder: 'Seu nome', value: ler('nome', ''), autocomplete: 'off', 'aria-label': 'Seu nome', oninput: () => guardar('nome', nome.value.trim()) });
-      const cod = el('input', { type: 'text', maxLength: 5, placeholder: 'CÓDIGO', value: codigo, autocomplete: 'off', autocapitalize: 'characters', class: 'codigo', 'aria-label': 'Código da sala', oninput: () => { cod.value = cod.value.toUpperCase(); } });
-      const entrar = () => { if (cod.value.trim().length === 5) ao.entrar(cod.value.trim()); else { cod.focus(); som.aviso('nao'); } };
-      mostrar('entrada', el('div', { class: 'vista-3d' }, botaoSom()), el('section', { class: 'quadro' },
-        el('h1', { class: 'titulo' }, el('span', {}, 'Hexa'), el('span', {}, 'land')),
-        aviso && el('p', { class: 'recado' }, aviso),
-        nome,
-        seletorHeroi((h) => ao.heroi(h)),
-        codigo
-          ? el('div', { class: 'acoes' }, botao(`🚪 Entrar na sala ${codigo}`, toque(entrar)), botao('Jogar outra coisa', toque(() => { history.replaceState(null, '', location.pathname); T.entrada(); }), 'secundario'))
-          : el('div', { class: 'acoes' }, botao('🎮 Jogar', toque(() => T.preparo(false))), el('div', { class: 'dupla' }, botao('👥 Criar sala', toque(() => T.preparo(true)), 'secundario'), botao('❔ Como joga', toque(() => T.ajuda()), 'secundario')), el('form', { class: 'dupla entrar', onsubmit: (e) => { e.preventDefault(); entrar(); } }, cod, el('button', { class: 'secundario' }, '🚪 Entrar'))),
-      ));
-    },
-    preparo(emRede) {
-      const o = { tamanho: ler('tamanho', 'pequeno'), bots: ler('bots', true), dificuldade: ler('dificuldade', 'facil') };
-      const muda = (k, v) => { guardar(k, v); T.preparo(emRede); };
-      const comecar = botao(emRede ? '👥 Abrir a sala' : '🚩 Começar', toque(() => { comecar.disabled = true; comecar.textContent = 'Só um instante…'; ao.criar({ ...o, emRede }); }));
-      mostrar('cheia', el('section', { class: 'pergaminho' }, el('h2', {}, emRede ? 'Nova sala' : 'Nova partida'),
-        escolhas('Tamanho do mapa', opcoesTamanho(), o.tamanho, (v) => muda('tamanho', v)),
-        escolhas('Bots', [[true, '🤖 Com bots', 'ocupam as vagas livres'], [false, '🚫 Sem bots', emRede ? 'só quem entrar' : 'só um rival']], o.bots, (v) => muda('bots', v)),
-        escolhas('Força dos bots', Object.entries(DIFICULDADES).map(([id, d]) => [id, d.nome]), o.dificuldade, (v) => muda('dificuldade', v)),
-        el('p', { class: 'suave' }, !o.bots ? 'Se ninguém aparecer, entra um bot para você não jogar sozinho.' : `Você contra ${TAMANHOS[o.tamanho].vagas - 1} ${TAMANHOS[o.tamanho].vagas > 2 ? 'rivais, cada um por si' : 'rival'}.`),
-        el('div', { class: 'acoes' }, comecar, botao('Voltar', toque(() => T.entrada()), 'secundario'))));
-    },
-    sala(s) {
-      const link = `${location.origin}${location.pathname}?sala=${s.codigo}`;
-      const partilhar = botao('📨 Mandar o link', async () => {
-        som.aviso('toque');
-        try { if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Hexaland', text: 'Bora jogar Hexaland?', url: link }); else { await navigator.clipboard.writeText(link); partilhar.textContent = '✅ Link copiado'; } } catch { partilhar.textContent = link; }
-      }, 'secundario');
-      const vagas = Array.from({ length: s.vagas }, (_, k) => {
+  // ---- entrada
+  function ajustar(aoMudar) {
+    const frase = el('p', { class: 'apoio' });
+    const mapas = el('div', { class: 'mapas' }, Object.entries(TAMANHOS).map(([id, t]) => el('button', { type: 'button', class: 'cartao', 'data-id': id, onclick: toque(() => { guardar('tamanho', id); pintar(); }) }, mapinha(HEXAS[id]), el('b', {}, t.nome), el('small', {}, `${t.vagas} jogadores`))));
+    const rivais = segmento(Object.entries(DIFICULDADES).map(([id, d]) => [id, d.nome]), ajuste().dificuldade, toque((id) => { guardar('dificuldade', id); pintar(); }), 'Força dos rivais');
+    const pintar = () => {
+      const { tamanho, dificuldade } = ajuste();
+      for (const b of mapas.children) b.setAttribute('aria-pressed', b.dataset.id === tamanho);
+      rivais.marcar(dificuldade);
+      const n = TAMANHOS[tamanho].vagas - 1;
+      frase.textContent = n > 1 ? `${n} rivais, cada um por si.` : 'Você contra 1 rival.';
+      aoMudar();
+    };
+    const f = folha('ajuste', 'Sua partida', null, el('div', { class: 'lados' }, mapas, el('div', {}, rivais, frase)), botao('sol grande', toque(() => { f.remove(); jogar(); }), icone('continuar', 26), 'Jogar'));
+    pintar();
+  }
+
+  function comAmigos() {
+    const casas = Array.from({ length: LETRAS }, () => el('i'));
+    const campo = el('input', { type: 'text', value: rascunho, autocomplete: 'off', autocapitalize: 'characters', spellcheck: false, 'aria-label': 'Código da sala', oninput: () => { rascunho = campo.value = limpar(campo.value); pintar(); if (rascunho.length === LETRAS) ir(); }, onfocus: () => pintar(), onblur: () => pintar() });
+    const pintar = () => casas.forEach((c, k) => { c.textContent = campo.value[k] ?? ''; c.classList.toggle('aqui', document.activeElement === campo && k === Math.min(LETRAS - 1, campo.value.length)); });
+    const ir = () => { if (campo.value.length < LETRAS) { campo.focus(); som.aviso('nao'); return; } campo.blur(); f.remove(); solta(); entrar(campo.value); };
+    const vv = globalThis.visualViewport;
+    const subir = () => f.style.setProperty('--teclado', `${Math.max(0, innerHeight - vv.height - vv.offsetTop)}px`);
+    const solta = () => { vv?.removeEventListener('resize', subir); vv?.removeEventListener('scroll', subir); };
+    const criar = toque(() => { f.remove(); solta(); entrada.carregar('Abrindo a sala'); ao.criar({ ...ajuste(), bots: ler('bots', true), emRede: true }); });
+    const f = folha('amigos', 'Com amigos', solta,
+      el('div', { class: 'lados' },
+        botao('sol grande', criar, icone('amigos', 28), 'Criar sala'),
+        el('div', {}, el('p', { class: 'apoio' }, 'Ou entre com o código que te mandaram'), el('form', { class: 'codigo', onsubmit: (e) => { e.preventDefault(); ir(); } }, el('label', { class: 'casas' }, casas, campo), el('button', { class: 'botao mar' }, 'Entrar')))));
+    vv?.addEventListener('resize', subir); vv?.addEventListener('scroll', subir);
+    pintar();
+  }
+
+  const jogar = () => { entrada.carregar('Montando o mapa'); ao.criar({ ...ajuste(), bots: true, emRede: false }); };
+  const entrar = (codigo) => { entrada.carregar(`Entrando na sala ${codigo}`, true); ao.entrar(codigo); };
+
+  function telaEntrada({ aviso = '', codigo = '' } = {}) {
+    if (codigo) link = codigo;
+    const nome = el('input', { type: 'text', maxLength: 14, placeholder: 'Seu nome', value: ler('nome', ''), autocomplete: 'off', enterKeyHint: 'done', 'aria-label': 'Seu nome', oninput: () => guardar('nome', nome.value.trim()), onkeydown: (e) => { if (e.key === 'Enter') nome.blur(); } });
+    const retrato = el('span', { class: 'retrato' });
+    const quem = el('div', { class: 'quem' }, el('b'), el('small'));
+    const pontos = el('div', { class: 'pontos' }, HEROIS.map(() => el('i')));
+    const poderes = el('div', { class: 'poderes' });
+    const balao = el('div', { class: 'balao', hidden: true });
+    const acoes = el('div', { class: 'acoes' });
+    const erro = el('div', { class: 'erro', hidden: true, role: 'alert' });
+    const configuracao = el('span');
+    const pintarAjuste = () => { const a = ajuste(); configuracao.textContent = `${TAMANHOS[a.tamanho].nome} · ${DIFICULDADES[a.dificuldade].nome}`; };
+
+    function explicar(e, a) {
+      som.aviso('toque');
+      const mesmo = !balao.hidden && balao.dataset.id === a.id;
+      balao.hidden = mesmo;
+      balao.dataset.id = a.id;
+      balao.replaceChildren(el('b', {}, a.nome), el('span', {}, a.texto), el('small', {}, `Volta em ${a.recarga} s`));
+      e.stopPropagation();
+    }
+    function pintar() {
+      const h = meuHeroi();
+      retrato.replaceChildren(miniatura(h.id, corDoHeroi(h), 36));
+      quem.children[0].textContent = h.nome;
+      quem.children[1].textContent = h.titulo;
+      [...pontos.children].forEach((p, k) => p.classList.toggle('sim', HEROIS[k] === h));
+      balao.hidden = true;
+      poderes.replaceChildren(...h.habilidades.map((a) => el('button', { type: 'button', class: 'cartao', onclick: (e) => explicar(e, a) }, icone(a.id, 34), el('small', {}, a.nome))));
+    }
+    const trocar = (d) => { const h = HEROIS[(HEROIS.indexOf(meuHeroi()) + d + HEROIS.length) % HEROIS.length]; som.aviso('toque'); guardar('heroi', h.id); ao.heroi(h.id); pintar(); };
+
+    function normal(repetir) {
+      quadro.classList.remove('ocupada');
+      const principal = link
+        ? botao('mar grande', toque(() => entrar(link)), icone('amigos', 28), repetir ? 'Tentar de novo' : `Entrar na sala ${link}`)
+        : botao('sol grande jogar', toque(jogar), icone('continuar', 28), 'Jogar');
+      const sozinho = () => { link = ''; history.replaceState(null, '', location.pathname); erro.hidden = true; normal(); };
+      acoes.replaceChildren(principal, link
+        ? botao('noite', toque(sozinho), 'Jogar sozinho')
+        : el('div', { class: 'dupla' }, botao('noite', toque(comAmigos), icone('amigos', 24), 'Com amigos'), botao('noite', toque(() => ajustar(pintarAjuste)), icone('ajustes', 22), configuracao)));
+    }
+    const palco = el('div', { class: 'palco' }, redondo('esquerda', 'Herói anterior', () => trocar(-1), 'seta'), redondo('direita', 'Próximo herói', () => trocar(1), 'seta'));
+    const quadro = el('div', { class: 'entrada', onclick: () => { balao.hidden = true; } },
+      el('div', { class: 'alto' }, el('label', { class: 'ficha' }, retrato, nome, icone('editar', 20)), el('div', { class: 'par' }, redondo('ajuda', 'Como joga', ajuda), botaoSom())),
+      el('h1', { class: 'titulo' }, 'Hexaland'), palco,
+      el('div', { class: 'base' }, el('div', { class: 'linha-heroi' }, quem, pontos), erro, el('div', { class: 'caixa-poderes' }, balao, poderes), acoes));
+    deslizar(palco, trocar);
+    mostrar('na-entrada', quadro);
+    pintar(); pintarAjuste(); normal(!!aviso);
+    entrada = {
+      carregar(texto, cancela) {
+        erro.hidden = true;
+        quadro.classList.add('ocupada');
+        acoes.replaceChildren(el('button', { type: 'button', class: 'botao sol grande', disabled: true, 'aria-label': texto }, girando(), texto), cancela ? botao('noite', toque(() => { ao.desistir(); normal(); }), 'Cancelar') : el('span', { class: 'vao' }));
+      },
+      erro(texto) { erro.replaceChildren(icone('alerta', 24), el('span', {}, texto)); erro.hidden = false; som.aviso('nao'); normal(true); },
+    };
+    if (aviso) entrada.erro(aviso);
+  }
+
+  // ---- sala
+  function telaSala(s) {
+    if (sala?.s === s) { sala.pintar(); return; }
+    link = rascunho = '';
+    if (location.search) history.replaceState(null, '', location.pathname);
+    const endereco = `${location.origin}${location.pathname}?sala=${s.codigo}`;
+    const rotulo = el('span', {}, 'Convidar');
+    const dizer = (t) => { rotulo.textContent = t; setTimeout(() => { rotulo.textContent = 'Convidar'; }, 2200); };
+    const mandar = async () => {
+      som.aviso('toque');
+      try {
+        if (navigator.share && matchMedia('(pointer: coarse)').matches) await navigator.share({ title: 'Hexaland', text: 'Bora jogar Hexaland?', url: endereco });
+        else { await navigator.clipboard.writeText(endereco); dizer('Link copiado'); }
+      } catch (e) { if (e?.name !== 'AbortError') dizer('Mande o código'); }
+    };
+    const convidar = botao('sol', mandar, icone('convidar', 22), rotulo);
+    const dica = el('small', {}, 'Código da sala');
+    const copiar = async () => {
+      som.aviso('toque');
+      try { await navigator.clipboard.writeText(s.codigo); dica.textContent = 'Copiado!'; setTimeout(() => { dica.textContent = 'Código da sala'; }, 1600); } catch { /* sem permissão de copiar: o código está na tela */ }
+    };
+    const codigo = el('button', { type: 'button', class: 'letras', 'aria-label': `Código ${s.codigo}, toque para copiar`, onclick: copiar }, dica, el('b', {}, s.codigo));
+    const vagas = el('ul', { class: 'vagas' });
+    const antes = []; // o que cada vaga mostrava
+    const escolherHeroi = (id) => { guardar('heroi', id); s.configurar({ heroi: id }); ao.heroi(id); pintar(); };
+    const retratos = el('div', { class: 'herois' }, HEROIS.map((h) => el('button', { type: 'button', class: 'cartao', 'data-id': h.id, 'aria-label': h.nome, onclick: toque(() => escolherHeroi(h.id)) }, miniatura(h.id, corDoHeroi(h), 52), el('small', {}, h.nome))));
+    const mapa = s.anfitriao && segmento(Object.entries(TAMANHOS).map(([id, t]) => [id, `${t.nome} ${t.vagas}`]), s.tamanho, toque((v) => { guardar('tamanho', v); s.configurar({ tamanho: v }); }), 'Tamanho do mapa');
+    const mudarBots = (v) => { guardar('bots', v !== 'sem'); if (v !== 'sem') guardar('dificuldade', v); s.configurar(v === 'sem' ? { bots: false } : { bots: true, dificuldade: v }); };
+    const bots = s.anfitriao && segmento([['sem', 'Sem bots'], ...Object.entries(DIFICULDADES).map(([id, d]) => [id, d.nome])], '', toque(mudarBots), 'Bots nas vagas livres');
+    const resumo = el('p', { class: 'apoio' });
+    const espera = el('p', { class: 'espera' });
+    const comecar = botao('sol grande', toque(() => { comecar.disabled = true; comecar.replaceChildren(girando(), 'Montando o mapa'); ao.comecar(); }), icone('bandeira', 28), 'Começar');
+    const sair = el('button', { type: 'button', class: 'redondo', 'aria-label': 'Sair da sala' }, icone('sair', 24));
+    const deixar = () => { som.aviso('fechar'); ao.sair(); };
+    emDoisPassos(sair, 'Sair?', deixar, () => { if (s.lista.length < 2) deixar(); });
+
+    function fazerVaga(k, minha, chegou) {
+      const p = s.lista[k];
+      if (!p) return el('li', { class: 'vaga livre', style: { '--cor': CORES[k] } }, el('span', { class: 'retrato' }, s.bots && icone('robo', 26)), el('div', {}, el('b', {}, s.bots ? 'Bot' : 'Livre'), el('small', {}, s.bots ? 'Dá lugar a gente' : 'Esperando')));
+      const h = heroiPorId(p.heroi);
+      const eu = k === minha;
+      return el('li', { class: chegou ? 'vaga chegou' : 'vaga', style: { '--cor': CORES[k] } }, el('span', { class: 'retrato' }, miniatura(p.heroi, CORES[k], 44)), el('div', {}, el('b', {}, p.nome), el('small', { class: eu ? 'eu' : '' }, p.perdido ? 'Caiu…' : eu ? `Você · ${h.nome}` : h.nome)), p.dono && icone('coroa', 22));
+    }
+    function pintar() {
+      const minha = s.anfitriao ? 0 : s.naSala;
+      while (vagas.childElementCount > s.vagas) { vagas.lastChild.remove(); antes.pop(); }
+      for (let k = 0; k < s.vagas; k++) {
         const p = s.lista[k];
-        const eu = p && k === (s.anfitriao ? 0 : s.naSala);
-        const h = p && heroiPorId(p.heroi);
-        return el('li', { class: p ? (eu ? 'cheia-vaga eu' : 'cheia-vaga') : 'vazia', style: { '--cor': CORES[k] } }, el('i', {}, p ? h.icone : s.bots ? '🤖' : '…'), el('span', {}, p ? p.nome : s.bots ? 'Bot' : 'Vaga livre'), el('small', {}, p ? (p.dono ? `${h.nome} · dono da sala` : p.perdido ? 'caiu…' : h.nome) : s.bots ? 'sai se alguém entrar' : 'esperando'));
-      });
-      const h = heroiPorId(ler('heroi', 'espada'));
-      const trocar = (d) => toque(() => { const novo = HEROIS[(HEROIS.indexOf(h) + d + HEROIS.length) % HEROIS.length].id; guardar('heroi', novo); s.configurar({ heroi: novo }); ao.heroi(novo); T.sala(s); });
-      const comecar = s.anfitriao && botao('🚩 Começar', toque(() => { comecar.disabled = true; ao.comecar(); }));
-      mostrar('cheia', el('section', { class: 'pergaminho' }, el('small', {}, 'Código da sala'), el('div', { class: 'codigao' }, s.codigo), partilhar,
-        el('ul', { class: 'vagas' }, vagas),
-        el('div', { class: 'seletor' }, botao('‹', trocar(-1), 'redondo'), el('div', {}, el('b', {}, `${h.icone} ${h.nome}`), el('small', {}, h.titulo)), botao('›', trocar(1), 'redondo')),
-        s.anfitriao && escolhas('Tamanho do mapa', opcoesTamanho(), s.tamanho, (v) => s.configurar({ tamanho: v })),
-        s.anfitriao && escolhas('Vagas livres', [[true, '🤖 Viram bots'], [false, '🚫 Ficam vazias']], s.bots, (v) => s.configurar({ bots: v })),
-        el('div', { class: 'acoes' }, comecar || el('p', { class: 'recado' }, `Mapa ${TAMANHOS[s.tamanho].nome.toLowerCase()}. Esperando ${s.lista[0]?.nome ?? 'o dono'} começar…`), botao('Sair da sala', toque(() => ao.sair()), 'secundario'))));
-    },
-    ajuda() {
-      const linha = (i, t, d) => el('li', {}, el('i', {}, i), el('div', {}, el('b', {}, t), el('small', {}, d)));
-      mostrar('cheia', el('section', { class: 'pergaminho ajuda' }, el('h2', {}, 'Como joga'), el('p', {}, 'Derrube o nexus dos outros antes que derrubem o seu.'),
-        el('ul', { class: 'poderes' },
-          linha('🕹️', 'Andar', 'Arraste o dedo em qualquer lugar, ou use WASD. O herói bate sozinho em quem chega perto.'),
-          linha('🔨', 'Construir', 'Toque num tile do seu terreno. Árvore vira serraria, pedra vira pedreira e o resto aceita horta, quartel e torre.'),
-          linha('🥕', 'Comida', 'Toda tropa come ao nascer. Sem horta, o quartel para.'),
-          linha('🚩', 'Bandeiras', 'Fique no círculo até encher. Você ganha o terreno em volta e passa a enxergar tudo ali. Tropa também captura, e dá para derrubar de longe.'),
-          linha('⚔️', 'Tropas', 'Elas brigam sozinhas. No botão Tropas você voa pelo mapa e diz onde atacar ou o que defender.'),
-          linha('🌫️', 'Névoa', 'Nuvem: nunca visto. Cinza: já visto, mas pode ter mudado.')),
-        el('p', { class: 'suave' }, `Tropas: ${Object.values(TROPAS).map((t) => `${t.icone} ${t.nome}`).join(', ')}. Torres: ${Object.values(CONSTRUCOES).filter((c) => c.familia === 'torre').map((c) => `${c.icone} ${c.nome}`).join(', ')}.`),
-        el('div', { class: 'acoes' }, botao('Entendi', toque(() => T.entrada())))));
-    },
-    pausa({ podePausar }, voltar, desistir) {
-      mostrar('cheia escura', el('section', { class: 'pergaminho' }, el('h2', {}, podePausar ? 'Pausa' : 'Menu'), !podePausar && el('p', { class: 'suave' }, 'Com mais gente na sala o jogo não para.'), el('div', { class: 'acoes' }, botao('▶️ Continuar', toque(voltar)), botao(som.ligado ? '🔊 Som ligado' : '🔇 Som desligado', (e) => { e.currentTarget.textContent = som.alternar() ? '🔊 Som ligado' : '🔇 Som desligado'; }, 'secundario'), botao('🏳️ Sair da partida', toque(desistir), 'secundario perigo'))));
-    },
-    fim(fim, jogadores, eu, s) {
-      const venci = fim.vencedor === eu;
-      const v = jogadores[fim.vencedor - 1];
-      const ordem = [...fim.numeros].sort((a, b) => (b.id === fim.vencedor) - (a.id === fim.vencedor) || b.derrubou - a.derrubou);
-      mostrar('cheia escura', el('section', { class: `pergaminho fim ${venci ? 'venceu' : ''}` }, el('div', { class: 'medalha' }, venci ? '🏆' : '💫'), el('h2', {}, venci ? 'Vitória!' : 'Não foi dessa vez'), el('p', {}, venci ? `O mapa é todo seu, em ${relogio(fim.tempo)}.` : `${v?.nome ?? 'Ninguém'} ficou com o mapa, em ${relogio(fim.tempo)}.`),
-        el('div', { class: 'placar' }, el('table', {}, el('thead', {}, el('tr', {}, ['', '🚩', '⚔️', '💥', '🪖'].map((t, k) => el('th', { title: ['', 'Bandeiras tomadas', 'Tropas vencidas', 'Construções derrubadas', 'Tropas treinadas'][k] }, t)))), el('tbody', {}, ordem.map((n) => el('tr', { class: n.id === eu ? 'eu' : '', style: { '--cor': CORES[n.id - 1] } }, el('td', {}, el('i', {}), `${jogadores[n.id - 1].nome}`), [n.bandeiras, n.abates, n.derrubou, n.tropas].map((x) => el('td', {}, x))))))),
-        el('div', { class: 'acoes' }, s.anfitriao ? botao(s.emRede ? '👥 Voltar para a sala' : '🔁 Jogar de novo', toque(() => ao.denovo())) : el('p', { class: 'recado' }, 'Esperando o dono da sala…'), botao('🏠 Início', toque(() => ao.sair()), 'secundario'))));
-    },
-    aviso(titulo, texto, rotulo, fn) { mostrar('cheia escura', el('section', { class: 'pergaminho' }, el('h2', {}, titulo), el('p', {}, texto), el('div', { class: 'acoes' }, botao(rotulo, toque(fn))))); },
+        const agora = p ? `${p.nome}|${p.heroi}|${p.perdido}|${k === minha}` : `livre ${s.bots}`;
+        if (antes[k] === agora) continue;
+        const chegou = !!p && !!antes[k]?.startsWith('livre');
+        const li = fazerVaga(k, minha, chegou);
+        if (vagas.children[k]) vagas.children[k].replaceWith(li); else vagas.append(li);
+        if (chegou) som.aviso('entrou');
+        antes[k] = agora;
+      }
+      const h = meuHeroi();
+      for (const b of retratos.children) b.setAttribute('aria-pressed', b.dataset.id === h.id);
+      convidar.classList.toggle('sol', s.lista.length < 2);
+      convidar.classList.toggle('noite', s.lista.length > 1);
+      if (mapa) mapa.marcar(s.tamanho, (id) => TAMANHOS[id].vagas < s.lista.length);
+      if (bots) bots.marcar(s.bots ? s.dificuldade : 'sem');
+      escrever(resumo, `Mapa ${TAMANHOS[s.tamanho].nome.toLowerCase()} · ${s.bots ? `bots no ${DIFICULDADES[s.dificuldade].nome.toLowerCase()}` : 'sem bots'}`);
+      escrever(espera, `Esperando ${s.lista[0]?.nome ?? 'o dono'} começar`);
+    }
+    mostrar('na-sala', el('div', { class: 'sala' }, el('header', {}, sair, el('h2', {}, 'Sala')),
+      el('div', { class: 'metade' }, el('div', { class: 'convite' }, codigo, convidar), vagas),
+      el('div', { class: 'metade' }, retratos, mapa, bots, !s.anfitriao && resumo, s.anfitriao ? comecar : espera)));
+    sala = { s, pintar };
+    pintar();
+  }
+
+  // ---- por cima da partida
+  function interruptor(nome, desenho, rotulo) {
+    const b = el('button', { type: 'button', class: 'interruptor', role: 'switch', 'aria-checked': som.ligado[nome], onclick: () => { b.setAttribute('aria-checked', som.alternar(nome)); som.aviso('toque'); } }, icone(desenho, 26), el('span', {}, rotulo), el('i'));
+    return b;
+  }
+  function telaPausa({ podePausar }, voltar, desistir) {
+    const sair = botao('noite', () => {}, icone('sair', 24), 'Sair');
+    emDoisPassos(sair, 'Sair e perder?', desistir, () => som.aviso('toque'));
+    mostrar('sobre', el('section', { class: 'cartaz pausa' }, el('h2', {}, podePausar ? 'Pausa' : 'Menu'), !podePausar && el('p', { class: 'apoio' }, 'O jogo continua enquanto você está aqui.'),
+      botao('sol grande', toque(voltar), icone('continuar', 26), 'Continuar'),
+      el('div', { class: 'duas' }, interruptor('musica', 'musica', 'Música'), interruptor('efeitos', 'som', 'Efeitos')),
+      el('div', { class: 'duas' }, botao('noite', toque(ajuda), icone('ajuda', 24), 'Como joga'), sair)));
+    aoVoltar = voltar;
+  }
+  function telaFim(fim, jogadores, eu, s) {
+    const venci = fim.vencedor === eu;
+    const v = jogadores[fim.vencedor - 1];
+    const ordem = [...fim.numeros].sort((a, b) => (b.id === fim.vencedor) - (a.id === fim.vencedor) || b.derrubou - a.derrubou);
+    const colunas = [['bandeira', 'Bandeiras', 'bandeiras'], ['atacar', 'Vencidas', 'abates'], ['dano', 'Prédios', 'derrubou'], ['tropas', 'Tropas', 'tropas']];
+    const principal = s.anfitriao
+      ? botao('sol grande', toque(() => ao.denovo()), icone(s.emRede ? 'amigos' : 'repetir', 26), s.emRede ? 'Voltar para a sala' : 'Jogar de novo')
+      : el('p', { class: 'espera' }, `Esperando ${jogadores[0]?.nome ?? 'o dono'}`);
+    const pe = el('div', { class: 'acoes' }, principal, botao('noite', toque(() => ao.sair()), icone('inicio', 24), 'Início'));
+    // quem estava batendo na tela no fim da partida não aperta nada sem querer
+    pe.inert = true;
+    setTimeout(() => { pe.inert = false; }, 600);
+    mostrar(`sobre fim ${venci ? 'venceu' : 'perdeu'}`, el('div', { class: 'final' },
+      el('div', { class: 'heroi-final' }, el('h1', { class: 'titulo' }, venci ? 'Vitória!' : 'Quase!'), miniatura(jogadores[eu - 1].heroi, CORES[eu - 1], 190, { corpo: true }), el('p', {}, venci ? `O mapa é todo seu, em ${relogio(fim.tempo)}.` : `${v?.nome ?? 'Ninguém'} ficou com o mapa, em ${relogio(fim.tempo)}.`)),
+      el('div', { class: 'metade' }, el('table', {}, el('thead', {}, el('tr', {}, el('th'), colunas.map(([i, t]) => el('th', {}, icone(i, 18), el('small', {}, t))))), el('tbody', {}, ordem.map((n) => el('tr', { class: n.id === eu ? 'eu' : '', style: { '--cor': CORES[n.id - 1] } }, el('td', {}, el('i'), jogadores[n.id - 1].nome), colunas.map(([, , campo]) => el('td', {}, n[campo])))))), pe)));
+  }
+
+  return {
+    entrada: telaEntrada, sala: telaSala, pausa: telaPausa, fim: telaFim,
+    // a entrada pode ter saído de cena enquanto a rede respondia
+    erro(texto) { if (entrada) entrada.erro(texto); else telaEntrada({ aviso: texto }); },
     fechar() { mostrar(''); },
     aberta: () => raiz.childElementCount > 0,
+    voltar() {
+      const f = [...raiz.querySelectorAll('.fundo')].pop();
+      if (f) { f.sair(); return true; }
+      aoVoltar?.();
+      return !!aoVoltar;
+    },
+    cartao(s) {
+      const dica = DICAS[Math.floor(Math.random() * DICAS.length)];
+      return el('div', { class: 'cartao-fase' }, el('h1', { class: 'titulo' }, s.jogadores.length > 2 ? 'Cada um por si!' : 'Valendo!'),
+        el('ul', {}, s.jogadores.map((j, k) => el('li', { style: { '--cor': CORES[k], '--i': k } }, el('span', { class: 'retrato' }, miniatura(j.heroi, CORES[k], 56)), el('div', {}, el('b', {}, j.nome), el('small', { class: k + 1 === s.eu ? 'eu' : '' }, k + 1 === s.eu ? 'Você' : j.bot ? 'Bot' : heroiPorId(j.heroi).nome))))),
+        el('p', {}, dica), el('small', { class: 'pular' }, 'Toque para pular'));
+    },
   };
-  T.cartao = (s) => el('div', { class: 'cartao-fase' }, el('div', { class: 'letreiro' }, el('small', {}, `Mapa ${TAMANHOS[s.tamanho].nome.toLowerCase()}`), el('h2', {}, s.jogadores.length > 2 ? 'Cada um por si!' : 'Valendo!')), el('ul', {}, s.jogadores.map((j, k) => el('li', { class: k + 1 === s.eu ? 'eu' : '', style: { '--cor': CORES[k], '--i': k } }, el('i', {}, heroiPorId(j.heroi).icone), el('span', {}, j.nome), el('small', {}, j.bot ? 'bot' : NOMES_CORES[k].toLowerCase())))));
-  return T;
 }

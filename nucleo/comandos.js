@@ -9,7 +9,7 @@ const meu = (mundo, j, id) => { const c = mundo.predioPorId(id); return c && c.d
 
 const FAZER = {
   mover(mundo, j, c) { j.entrada = { x: eixo(c.x), z: eixo(c.z) }; },
-  habilidade(mundo, j, c) { return usarHabilidade(mundo, j.h, c.n | 0); },
+  habilidade(mundo, j, c) { return usarHabilidade(mundo, j.h, c.n | 0, Number.isFinite(c.x) && Number.isFinite(c.z) && Math.abs(c.x) < 99 && Math.abs(c.z) < 99 ? { x: c.x, z: c.z } : null); },
   // o herói vai andando até a obra se ela estiver longe
   construir(mundo, j, c) {
     if (j.h.morto) return false;
@@ -18,6 +18,7 @@ const FAZER = {
     j.h.tarefa = { i: c.i, tipo: c.tipo };
     return true;
   },
+  largar(mundo, j) { j.h.tarefa = null; return true; }, // desiste da obra que estava indo fazer
   melhorar(mundo, j, c) { const p = meu(mundo, j, c.id); return !!p && melhorar(mundo, j, p, c.trilha | 0); },
   demolir(mundo, j, c) { const p = meu(mundo, j, c.id); if (p) demolir(mundo, j, p); return !!p; },
   ordem(mundo, j, c) {

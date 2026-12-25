@@ -23,7 +23,7 @@ export function criarControles(canvas, ao) {
   canvas.addEventListener('pointerdown', (e) => {
     if (e.button > 0) return;
     canvas.setPointerCapture(e.pointerId);
-    dedos.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, arrasta: false });
+    dedos.set(e.pointerId, { x0: e.clientX, y0: e.clientY, x: e.clientX, y: e.clientY, arrasta: false, tile: ao.encostar(e.clientX, e.clientY) }); // o mapa anda: vale o que estava embaixo ao encostar
     if (dedos.size === 1) { dono = e.pointerId; houvePinca = false; } else if (dedos.size === 2 && ao.livre()) { pinca = distancia(); houvePinca = true; }
   });
   const distancia = () => { const [a, b] = [...dedos.values()]; return Math.hypot(a.x - b.x, a.y - b.y); };
@@ -47,7 +47,7 @@ export function criarControles(canvas, ao) {
     if (!d) return;
     dedos.delete(e.pointerId);
     if (e.pointerId === dono) dono = null;
-    if (e.type === 'pointerup' && !d.arrasta && !houvePinca) ao.tocar(d.x, d.y);
+    if (e.type === 'pointerup' && !d.arrasta && !houvePinca) ao.tocar(d.tile);
   };
   for (const nome of ['pointerup', 'pointercancel']) canvas.addEventListener(nome, soltar);
   canvas.addEventListener('wheel', (e) => { e.preventDefault(); ao.aproximar(Math.exp(Math.sign(e.deltaY) * 0.1)); }, { passive: false });

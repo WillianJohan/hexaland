@@ -38,7 +38,7 @@ function resposta(ctx, dura = 1.1) {
   return buffer;
 }
 
-export function criarMesa(ctx, ligado) {
+export function criarMesa(ctx) {
   const ganho = (valor, destino) => {
     const g = ctx.createGain();
     g.gain.value = valor;
@@ -52,10 +52,9 @@ export function criarMesa(ctx, ligado) {
     no.connect(destino);
     return no;
   };
-  const mestre = ganho(ligado ? 1 : 0, ctx.destination);
-  const teto = ctx.createWaveShaper();
+    const teto = ctx.createWaveShaper();
   teto.curve = curvaMacia();
-  teto.connect(mestre);
+  teto.connect(ctx.destination);
   const aparo = ganho(0.95, teto);
   const cola = ctx.createDynamicsCompressor();
   cola.threshold.value = -18;
@@ -110,6 +109,7 @@ export function criarMesa(ctx, ligado) {
       g.no.gain.setTargetAtTime(valor, t, 0.03);
       g.no.gain.setTargetAtTime(1, t + por, 0.35);
     },
-    ligar(sim) { mestre.gain.setTargetAtTime(sim ? 1 : 0, ctx.currentTime, 0.02); },
+    // na própria barra, para a reverberação calar junto
+    ligar(musica, efeitos) { for (const [nome, [volume]] of Object.entries(BARRAS)) barras[nome].gain.setTargetAtTime((nome === 'musica' ? musica : efeitos) ? volume : 0, ctx.currentTime, 0.02); },
   };
 }

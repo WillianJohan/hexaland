@@ -1,16 +1,17 @@
 // O herói: anda, bate sozinho em quem chega perto, corta árvore à mão, vai até a obra, morre e renasce.
-import { atirar, avisar, dist, ferir, ferirArea, inimigoPerto, predioPerto } from './combate.js';
+import { atirar, avisar, dist, ferir, ferirArea, coisaPerto, doAlto, inimigoPerto, predioPerto } from './combate.js';
 import { REGRAS, heroiPorId } from './dados.js';
 import { construir } from './construcoes.js';
 import { ARVORE, PEDRA } from './mapa.js';
 import { deslocar, soltar } from './movimento.js';
+import { seguir } from './rota.js';
 
 export function criarHeroi(mundo, jogador, nexo) {
   const f = heroiPorId(jogador.heroi);
   const h = {
     id: mundo.novoId(), classe: 'h', tipo: f.id, dono: jogador.id, x: nexo.x, z: nexo.z, rumo: Math.atan2(-nexo.z, -nexo.x), raio: 0.6,
     vida: f.vida, vidaMax: f.vida, nivel: 1, xp: 0, forca: 1, recargas: [0, 0, 0], espera: 0, coleta: 0,
-    escudo: 0, gelo: 0, lento: 0, furia: 0, intocavel: 0, morto: 0, ferido: -99, golpe: -99, tarefa: null, andando: false,
+    escudo: 0, gelo: 0, lento: 0, furia: 0, giro: 0, giroEm: 0, oculto: false, intocavel: 0, morto: 0, ferido: -99, golpe: -99, tarefa: null, andando: false,
   };
   porEmCasa(mundo, h, nexo);
   return h;
@@ -41,13 +42,13 @@ export function ganharXp(mundo, dono, xp) {
 export const velocidadeDe = (h) => heroiPorId(h.tipo).velocidade * (h.lento > 0 ? 0.6 : 1) * (h.furia > 0 ? 1.15 : 1) * (h.gelo > 0 ? 0 : 1);
 
 function bater(mundo, h, f) {
-  const alvo = inimigoPerto(mundo, h.dono, h.x, h.z, f.alcance) ?? predioPerto(mundo, h.dono, h.x, h.z, f.alcance, true);
+  const alvo = inimigoPerto(mundo, h.dono, h.x, h.z, f.alcance) ?? predioPerto(mundo, h.dono, h.x, h.z, f.alcance, true) ?? coisaPerto(mundo, h.dono, h.x, h.z, Math.min(f.alcance, 7));
   if (!alvo) return false;
   h.espera = f.ritmo / (h.furia > 0 ? 2 : 1);
   h.golpe = mundo.tempo;
   h.coleta = 0;
   if (!h.andando) h.rumo = Math.atan2(alvo.z - h.z, alvo.x - h.x);
-  const dano = f.dano * h.forca;
+  const dano = f.dano * h.forca * (f.tiro ? 1 : doAlto(mundo, h, alvo));
   if (f.tiro) atirar(mundo, h, alvo, f.tiro, dano, { area: f.area, predio: f.predio });
   else {
     // a espada corta em arco: pega também quem está colado no alvo
@@ -87,8 +88,9 @@ function cumprirTarefa(mundo, h, j) {
     construir(mundo, j, tipo, i);
     return null;
   }
-  const d = dist(h, p);
-  return { x: (p.x - h.x) / d, z: (p.z - h.z) / d };
+  const v = seguir(mundo, h, p);
+  const d = dist(h, v) || 1;
+  return { x: (v.x - h.x) / d, z: (v.z - h.z) / d };
 }
 
 export function passoHeroi(mundo, j, dt) {
@@ -99,13 +101,13 @@ export function passoHeroi(mundo, j, dt) {
   if (h.morto) {
     h.morto -= dt;
     if (h.morto <= 0) {
-      Object.assign(h, { morto: 0, vida: h.vidaMax, gelo: 0, lento: 0, escudo: 0, furia: 0, intocavel: 2, tarefa: null, ultimo: 0 });
+      Object.assign(h, { morto: 0, vida: h.vidaMax, gelo: 0, lento: 0, escudo: 0, furia: 0, giro: 0, intocavel: 2, tarefa: null, ultimo: 0 });
       porEmCasa(mundo, h, nexo);
       avisar(mundo, { e: 'renasceu', id: h.id, x: h.x, z: h.z, dono: j.id });
     }
     return;
   }
-  for (const c of ['escudo', 'gelo', 'lento', 'furia', 'intocavel']) h[c] = Math.max(0, h[c] - dt);
+  for (const c of ['escudo', 'gelo', 'lento', 'furia', 'giro', 'intocavel']) h[c] = Math.max(0, h[c] - dt);
   h.espera -= dt;
   let { x, z } = j.entrada;
   const forca = Math.hypot(x, z);
@@ -122,7 +124,13 @@ export function passoHeroi(mundo, j, dt) {
   const minha = mundo.donoDoTile(i) === j.id;
   if (dist(h, nexo) < 9) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaNoNexo * dt);
   else if (minha && mundo.tempo - h.ferido > 3) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaEmCasa * dt);
-  if (h.gelo > 0) return;
+  if (h.gelo > 0) { h.giro = 0; return; }
+  if (h.giro > 0) {
+    h.golpe = mundo.tempo;
+    h.giroEm -= dt;
+    if (h.giroEm <= 0) { h.giroEm += 0.25; ferirArea(mundo, h.x, h.z, f.habilidades[0].raio, 12 * h.forca, h, { predio: 0.8 }); }
+    return;
+  }
   if (h.espera <= 0 && !bater(mundo, h, f)) {
     if (mundo.tempo - h.golpe > 1 || h.coleta >= 0) colher(mundo, h, j, dt);
   }

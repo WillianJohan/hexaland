@@ -11,7 +11,9 @@ function lerMapa(m) {
   const grade = criarGrade(TAMANHOS[m.tamanho].raio);
   const tiles = new Uint8Array(grade.total);
   grade.validos.forEach((i, k) => { tiles[i] = Number(m.tiles[k]) || 1; });
-  return montarMapa({ tamanho: m.tamanho, tiles, bases: m.bases, nexos: m.nexos });
+  const niveis = new Uint8Array(grade.total);
+  grade.validos.forEach((i, k) => { niveis[i] = Number(m.niveis[k]) || 0; });
+  return montarMapa({ tamanho: m.tamanho, tiles, niveis, bases: m.bases, nexos: m.nexos });
 }
 
 export async function entrar({ codigo, nome, heroi, ao = {}, transporte = peerjs }) {

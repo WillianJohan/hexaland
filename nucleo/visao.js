@@ -14,21 +14,23 @@ export function linhaPredio(c, minha) {
 }
 export const linhaBandeira = (b) => ({ n: b.n, i: b.i, dono: b.dono, posse: cent(b.posse), tomando: b.tomando, disputa: b.disputa ? 1 : 0, vida: cent(b.vida / b.vidaMax) });
 
+export const linhaCoisa = (c) => ({ i: c.i, id: c.id, tipo: c.tipo, abre: Math.round(c.abre * 20) / 20, vida: Math.ceil((c.vida / c.vidaMax) * 4) / 4 });
+
 export function criarVisao(grade) {
-  return { visivel: new Uint8Array(grade.total), explorado: new Uint8Array(grade.total), predios: new Map(), bandeiras: new Map(), versao: 0 };
+  return { visivel: new Uint8Array(grade.total), explorado: new Uint8Array(grade.total), predios: new Map(), bandeiras: new Map(), coisas: new Map(), versao: 0 };
 }
 
 export function atualizarVisao(mundo, j) {
-  const { grade, regiao } = mundo.mapa;
+  const { grade, niveis, regiao } = mundo.mapa;
   const v = j.visao;
   if (j.fora) { v.visivel.fill(1); v.explorado.fill(1); } else {
     v.visivel.fill(0);
     const ver = (i, n) => { if (i >= 0) grade.emVolta(i, n, (k) => { v.visivel[k] = 1; }); };
-    if (!j.h.morto) ver(grade.em(j.h.x, j.h.z), REGRAS.visaoHeroiTiles);
+    if (!j.h.morto) ver(grade.em(j.h.x, j.h.z), REGRAS.visaoHeroiTiles + niveis[grade.em(j.h.x, j.h.z)]);
     const vistos = new Set(); // muita tropa junta vê a mesma coisa
     for (const u of mundo.tropas) if (u.dono === j.id) vistos.add(grade.em(u.x, u.z));
     for (const i of vistos) ver(i, VISAO_TROPA);
-    for (const c of mundo.predios) if (c.dono === j.id) ver(c.i, visaoDoPredio(c));
+    for (const c of mundo.predios) if (c.dono === j.id) ver(c.i, visaoDoPredio(c) + niveis[c.i]);
     for (const i of grade.validos) {
       if (regiao[i] >= 0 && mundo.donos[regiao[i]] === j.id) v.visivel[i] = 1;
       if (v.visivel[i]) v.explorado[i] = 1;
@@ -39,4 +41,7 @@ export function atualizarVisao(mundo, j) {
   for (const [i, l] of v.predios) if (v.visivel[i] && mundo.predioEm[i]?.id !== l.id) v.predios.delete(i);
   for (const c of mundo.predios) if (v.visivel[c.i]) v.predios.set(c.i, linhaPredio(c, c.dono === j.id));
   for (const b of mundo.bandeiras) if (v.visivel[b.i]) v.bandeiras.set(b.n, linhaBandeira(b));
+  // o tesouro aparece no mapa de todos; caixote e barril, só para quem passou por perto
+  for (const [i, l] of v.coisas) if ((v.visivel[i] || l.tipo === 'bau') && mundo.coisaEm[i]?.id !== l.id) v.coisas.delete(i);
+  for (const c of mundo.coisas) if (mundo.coisaEm[c.i] === c && (c.tipo === 'bau' || v.visivel[c.i])) v.coisas.set(c.i, linhaCoisa(c));
 }
