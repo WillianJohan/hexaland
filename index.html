@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="theme-color" content="#5fd0ee">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://0.peerjs.com wss://0.peerjs.com">
+  <meta name="description" content="Conquiste o mapa de hexágonos: construa, treine tropas e derrube o nexus rival.">
+  <title>Hexaland</title>
+  <link rel="icon" href="icone.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icones/180.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <meta property="og:title" content="Hexaland">
+  <meta property="og:description" content="Conquiste o mapa de hexágonos: construa, treine tropas e derrube o nexus rival.">
+  <meta property="og:image" content="https://willianjohan.github.io/hexaland/icones/512.png">
+  <link rel="modulepreload" href="vendor/three/three.core.js">
+  <link rel="stylesheet" href="tela/estilo.css">
+</head>
+<body>
+  <canvas id="jogo"></canvas>
+  <div id="painel"></div>
+  <div id="telas"></div>
+  <div id="cortina"></div>
+  <div id="religando" hidden>A ligação caiu. Voltando…</div>
+  <script type="module" src="tela/principal.js"></script>
+</body>
+</html>

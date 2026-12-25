@@ -1,0 +1,56 @@
+// As bandeiras. Três jeitos de tomar uma: o herói fica no círculo, as tropas ficam no círculo, ou alguém a derruba de
+// longe. `posse` vai de 0 a 1: 1 é firme na mão do dono; quem invade primeiro zera, depois enche para si.
+import { avisar, moveisPerto } from './combate.js';
+import { BANDEIRA } from './dados.js';
+import { ganharXp } from './herois.js';
+
+export function criarBandeira(mundo, i, n) {
+  const { grade } = mundo.mapa;
+  const b = {
+    id: mundo.novoId(), classe: 'b', tipo: 'bandeira', n, dono: 0, i, x: grade.X[i], z: grade.Z[i], raio: BANDEIRA.raio, vida: BANDEIRA.vida, vidaMax: BANDEIRA.vida,
+    posse: 0, tomando: 0, disputa: false, ferido: -99,
+  };
+  mundo.bandeiras.push(b);
+  mundo.predioEm[i] = b;
+  mundo.solidos[i] = BANDEIRA.raio;
+}
+
+export function perderBandeira(mundo, b, por) {
+  const antes = b.dono;
+  Object.assign(b, { dono: 0, posse: 0, tomando: 0, vida: b.vidaMax });
+  mundo.donos[mundo.jogadores.length + b.n] = 0;
+  avisar(mundo, { e: 'perdeu', dono: antes, por, x: b.x, z: b.z, n: b.n, geral: true });
+}
+
+const pesos = new Map();
+export function passoBandeira(mundo, b, dt) {
+  if (b.vida <= 0) { perderBandeira(mundo, b, b.ultimo); return; }
+  if (mundo.tempo - b.ferido > 5) b.vida = Math.min(b.vidaMax, b.vida + BANDEIRA.regenera * dt);
+  pesos.clear();
+  moveisPerto(mundo, b.x, b.z, BANDEIRA.circulo, (e) => pesos.set(e.dono, (pesos.get(e.dono) ?? 0) + (e.classe === 'h' ? 1 : BANDEIRA.pesoTropa)));
+  b.disputa = pesos.size > 1;
+  if (b.disputa) return; // com os dois lados no círculo, nada anda
+  if (!pesos.size) {
+    // ninguém: a posse volta sozinha ao que era
+    if (b.dono) b.posse = Math.min(1, b.posse + dt / 12);
+    else { b.posse = Math.max(0, b.posse - dt / 8); if (!b.posse) b.tomando = 0; }
+    return;
+  }
+  const [[quem, peso]] = pesos;
+  const ritmo = Math.min(BANDEIRA.pesoMax, peso) * dt;
+  if (b.dono === quem) { b.posse = Math.min(1, b.posse + ritmo / 4); return; }
+  if (b.dono) {
+    b.posse -= ritmo / BANDEIRA.inimiga;
+    b.tomando = quem;
+    if (b.posse <= 0) { perderBandeira(mundo, b, quem); b.tomando = quem; }
+    return;
+  }
+  if (b.tomando !== quem) { b.posse -= ritmo / 3; if (b.posse <= 0) { b.posse = 0; b.tomando = quem; } return; }
+  b.posse += ritmo / BANDEIRA.neutra;
+  if (b.posse < 1) return;
+  Object.assign(b, { dono: quem, posse: 1, tomando: 0, vida: b.vidaMax });
+  mundo.donos[mundo.jogadores.length + b.n] = quem;
+  mundo.jogador(quem).numeros.bandeiras++;
+  ganharXp(mundo, quem, 25);
+  avisar(mundo, { e: 'tomou', dono: quem, x: b.x, z: b.z, n: b.n, geral: true });
+}

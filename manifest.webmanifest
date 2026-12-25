@@ -1,0 +1,1 @@
+{ "name": "Hexaland", "short_name": "Hexaland", "start_url": ".", "display": "fullscreen", "background_color": "#5fd0ee", "theme_color": "#5fd0ee", "icons": [{ "src": "icones/192.png", "sizes": "192x192", "type": "image/png" }, { "src": "icones/512.png", "sizes": "512x512", "type": "image/png" }] }
