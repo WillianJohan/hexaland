@@ -1,7 +1,7 @@
 // Quem cria a partida roda a simulação para todos, no próprio navegador. Sozinho com bots é a mesma coisa, só que sem
 // abrir a sala para ninguém.
 import { comandar } from '../../nucleo/comandos.js';
-import { HEROIS, TAMANHOS, heroiPorId } from '../../nucleo/dados.js';
+import { HEROIS, TAMANHOS, coresDe, heroiPorId } from '../../nucleo/dados.js';
 import { DT, criarMundo, passo } from '../../nucleo/mundo.js';
 import { criarEmissor, empacotarBits } from '../../nucleo/pacote.js';
 import { eventosDe, montarVista } from '../../nucleo/vista.js';
@@ -15,9 +15,10 @@ export const limparNome = (n) => (typeof n === 'string' ? n.replace(/\p{C}/gu, '
 const heroiValido = (h) => (heroiPorId(h) ? h : HEROIS[0].id);
 const chaveNova = () => [...crypto.getRandomValues(new Uint32Array(3))].map((n) => n.toString(36)).join('');
 
-export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = true, dificuldade = 'medio', emRede = false, ao = {}, transporte = peerjs }) {
+export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', modo = 'todos', bots = true, dificuldade = 'medio', emRede = false, ao = {}, transporte = peerjs }) {
   const sala = emRede ? await transporte.abrirSala() : null;
-  const pessoas = [{ nome: limparNome(nome), heroi: heroiValido(heroi), chave: '', ligacao: null, id: 0, visto: 0, fila: [], emissor: null, gasto: 0, perdido: false }];
+  const pessoas = [{ time: 1, nome: limparNome(nome), heroi: heroiValido(heroi), chave: '', ligacao: null, id: 0, visto: 0, fila: [], emissor: null, gasto: 0, perdido: false }];
+  const lados = new Map(); // chave de quem caiu na sala: o time em que estava
   let mundo = null;
   let relogio = 0;
   let acumulado = 0;
@@ -25,29 +26,36 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
   let voltas = 0;
 
   const s = {
-    anfitriao: true, emRede, codigo: sala?.codigo ?? '', fase: 'sala', tamanho, bots, dificuldade, eu: 1, jogadores: [], mapa: null, pausado: false, atraso: 0,
+    anfitriao: true, emRede, codigo: sala?.codigo ?? '', fase: 'sala', tamanho, modo, bots, dificuldade, eu: 1, jogadores: [], mapa: null, pausado: false, atraso: 0,
     // quem está na sala, para a tela
-    get lista() { return pessoas.map((p, k) => ({ nome: p.nome, heroi: p.heroi, dono: k === 0, perdido: p.perdido })); },
+    get lista() { return pessoas.map((p, k) => ({ nome: p.nome, heroi: p.heroi, time: p.time, dono: k === 0, perdido: p.perdido })); },
     get vagas() { return TAMANHOS[s.tamanho].vagas; },
     configurar(o) {
       if (s.fase !== 'sala') return;
+      if (o.modo) s.modo = o.modo === 'times' ? 'times' : 'todos';
       if (o.tamanho && TAMANHOS[o.tamanho].vagas >= pessoas.length) s.tamanho = o.tamanho;
       if (o.bots !== undefined) s.bots = !!o.bots;
       if (o.dificuldade) s.dificuldade = o.dificuldade;
       if (o.heroi) pessoas[0].heroi = heroiValido(o.heroi);
+      if (o.trocar !== undefined) trocarDeTime(pessoas[o.trocar], true);
       contar();
     },
     comecar(semente = crypto.getRandomValues(new Uint32Array(1))[0]) {
       const lista = pessoas.filter((p) => !p.perdido).map((p) => ({ nome: p.nome, heroi: p.heroi, bot: '', p }));
       for (let k = pessoas.length - 1; k > 0; k--) if (pessoas[k].perdido) pessoas.splice(k, 1);
-      // sem bot, as vagas ficam vazias; mas ninguém joga sozinho: se não veio gente, entra um
-      const quantos = s.bots ? s.vagas : Math.max(2, lista.length);
+      // sem bot, as vagas ficam vazias (menos nos times, que saem sempre iguais); mas ninguém joga sozinho: se não veio gente, entra um
+      const quantos = s.bots || s.modo === 'times' ? s.vagas : Math.max(2, lista.length);
       const nomes = [...NOMES_BOT].sort(() => Math.random() - 0.5);
       while (lista.length < quantos) lista.push({ nome: nomes.pop(), heroi: HEROIS[Math.floor(Math.random() * HEROIS.length)].id, bot: s.dificuldade });
+      if (s.modo === 'times') {
+        for (const l of lista) l.time = l.p?.time ?? (lista.filter((o) => (o.time ?? o.p?.time) === 1).length < s.vagas / 2 ? 1 : 2);
+        lista.sort((a, b) => a.time - b.time); // companheiros nascem lado a lado
+      }
       mundo = criarMundo({ semente, tamanho: s.tamanho, jogadores: lista });
       s.mundo = mundo;
       s.mapa = mundo.mapa;
-      s.jogadores = mundo.jogadores.map((j) => ({ nome: j.nome, heroi: j.heroi, bot: !!j.bot }));
+      const cores = coresDe(mundo.jogadores);
+      s.jogadores = mundo.jogadores.map((j, k) => ({ nome: j.nome, heroi: j.heroi, bot: !!j.bot, time: j.time, cor: cores[k] }));
       s.fase = 'jogando';
       s.pausado = false;
       lista.forEach((l, k) => { if (l.p) { l.p.id = k + 1; l.p.fila = []; } });
@@ -79,8 +87,23 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
     },
   };
 
+  // o dono troca qualquer um de lado, mesmo com o outro cheio: aí o último de lá vem para cá
+  function trocarDeTime(p, troca) {
+    if (!p || s.modo !== 'times') return;
+    const la = pessoas.filter((o) => o.time !== p.time);
+    if (la.length >= s.vagas / 2) { if (!troca) return; la.at(-1).time = p.time; }
+    p.time = 3 - p.time;
+  }
+  // times cabem em mapa de 4 vagas para cima, e quem sobra num lado passa para o outro
+  function arrumarTimes() {
+    if (s.modo !== 'times') return;
+    if (s.vagas < 4) s.tamanho = 'medio';
+    for (const time of [1, 2]) for (const p of pessoas.filter((o) => o.time === time).slice(s.vagas / 2)) p.time = 3 - time;
+  }
+
   function contar() {
-    pessoas.forEach((p, k) => p.ligacao?.enviar({ t: 'sala', eu: k, chave: p.chave, fase: s.fase, tamanho: s.tamanho, bots: s.bots, dificuldade: s.dificuldade, vagas: s.vagas, lista: s.lista }));
+    if (s.fase === 'sala') arrumarTimes();
+    pessoas.forEach((p, k) => p.ligacao?.enviar({ t: 'sala', eu: k, chave: p.chave, fase: s.fase, tamanho: s.tamanho, modo: s.modo, bots: s.bots, dificuldade: s.dificuldade, vagas: s.vagas, lista: s.lista }));
     ao.mudou?.(s);
   }
 
@@ -127,7 +150,7 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
   function perder(p, deVez) {
     p.ligacao = null;
     p.emissor = null;
-    if (s.fase === 'sala' || deVez) { const k = pessoas.indexOf(p); if (k > 0) pessoas.splice(k, 1); } else p.perdido = true;
+    if (s.fase === 'sala' || deVez) { const k = pessoas.indexOf(p); if (k > 0) { pessoas.splice(k, 1); if (!deVez) lados.set(p.chave, p.time); } } else p.perdido = true;
     const j = mundo?.jogador(p.id);
     if (j && !mundo.fim) { j.bot = s.dificuldade; j.mente = null; }
     contar();
@@ -154,7 +177,7 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
         }
         if (s.fase !== 'sala') return recusar('em-partida');
         if (pessoas.length >= s.vagas) return recusar('cheia');
-        p = { nome: limparNome(m.nome), heroi: heroiValido(m.heroi), chave: chaveNova(), ligacao, id: 0, visto: performance.now(), fila: [], emissor: null, gasto: 0, perdido: false };
+        p = { time: lados.get(m.chave) ?? pessoas[0].time, nome: limparNome(m.nome), heroi: heroiValido(m.heroi), chave: chaveNova(), ligacao, id: 0, visto: performance.now(), fila: [], emissor: null, gasto: 0, perdido: false };
         pessoas.push(p);
         contar();
         return;
@@ -164,11 +187,13 @@ export async function criarAnfitriao({ nome, heroi, tamanho = 'pequeno', bots = 
       if (m.t === 'ping') { ligacao.enviar({ t: 'pong', n: m.n }); return; }
       if (m.t === 'tchau') { ligacao.fechar(); perder(p, true); return; }
       if (p.gasto++ > PEDIDOS) return;
+      if (m.t === 'trocar' && s.fase === 'sala') { trocarDeTime(p, false); contar(); }
       if (m.t === 'heroi' && s.fase === 'sala') { p.heroi = heroiValido(m.heroi); contar(); }
       if (m.t === 'c' && mundo && m.c && typeof m.c === 'object') comandar(mundo, p.id, m.c);
     });
     ligacao.aoCair(() => { clearTimeout(prazo); if (p?.ligacao === ligacao) perder(p, false); });
   }
+  arrumarTimes();
   sala?.aoEntrar(chegar);
   let antes = performance.now();
   const ronda = setInterval(() => {

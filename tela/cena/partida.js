@@ -1,5 +1,5 @@
 // Desenha a partida a partir da vista (nucleo/vista.js). Não sabe se ela veio da simulação daqui ou da rede.
-import { BANDEIRA, COISAS, CONSTRUCOES, CORES, POR_NIVEL, lerEvolucao, RAIO_PREDIO, NEXO, alcanceTorre, heroiPorId } from '../../nucleo/dados.js';
+import { BANDEIRA, COISAS, CONSTRUCOES, POR_NIVEL, lerEvolucao, RAIO_PREDIO, NEXO, alcanceTorre, heroiPorId, mesmoTime } from '../../nucleo/dados.js';
 import { PASSO } from '../../nucleo/hex.js';
 import { MOITA, NOME_TILE, RAIO_SOLIDO } from '../../nucleo/mapa.js';
 import { deslocar } from '../../nucleo/movimento.js';
@@ -19,7 +19,7 @@ const chapado = (extra) => new THREE.MeshBasicMaterial({ vertexColors: true, sid
 export function criarPartida(palco, visor, mar, { mapa, jogadores, eu, som }) {
   const { cena, camera } = palco;
   const { grade } = mapa;
-  const cores = jogadores.map((_, k) => CORES[k]);
+  const cores = jogadores.map((j) => j.cor);
   const altura = criarAltura(mapa);
   const terreno = criarTerreno(cena, mapa, altura);
   const efeitos = criarEfeitos(cena, camera, cores, altura);
@@ -160,7 +160,7 @@ export function criarPartida(palco, visor, mar, { mapa, jogadores, eu, som }) {
       efeitos.tiro(e.tiro, e, { x: e.x2, z: e.z2 }, e.t, alvo, e.dono, e.y ? 2.4 : e.a ? 1.1 : 1.9);
       som?.tiro(e.tiro, e.x, e.z);
     },
-    queda(e) { efeitos.aviso(e.x2, e.z2, e.r, e.t, e.dono === eu); if (e.tipo === 'fogo') efeitos.meteoro(e.x2, e.z2, e.t); else efeitos.tiro('bombao', e, { x: e.x2, z: e.z2 }, e.t, null, e.dono); },
+    queda(e) { efeitos.aviso(e.x2, e.z2, e.r, e.t, mesmoTime(jogadores, e.dono, eu)); if (e.tipo === 'fogo') efeitos.meteoro(e.x2, e.z2, e.t); else efeitos.tiro('bombao', e, { x: e.x2, z: e.z2 }, e.t, null, e.dono); },
     quebrou(e) { efeitos.estourar(e.x, e.z, { n: 16, cor: ['#e0a35c', '#a86b38', '#f2c98a'], forma: 'lascas', forca: 7, tam: 0.4, vida: 0.7, sobe: 7, peso: 18 }); efeitos.clarao(e.x, e.z, 1.6, '#ffe27a'); efeitos.poeira(e.x, e.z, 8); som?.estouro('pedra', e.x, e.z); },
     saque(e) { efeitos.estourar(e.x, e.z, { n: e.tipo === 'bau' ? 26 : 8, cor: e.g.vida ? ['#5ff09a', '#ffffff'] : ['#ffd23f', '#fff3b0'], estrela: !e.g.vida, forma: e.g.vida && e.tipo !== 'bau' ? 'cruzes' : 'estrelas', forca: 5, tam: 0.42, vida: 0.9, sobe: 9 }); },
     bau(e) { efeitos.coluna(e.x, e.z, 1.4, '#ffd23f', 1.6, 16); efeitos.anel(e.x, e.z, 5, '#ffd23f', 0.8); },
@@ -221,7 +221,7 @@ export function criarPartida(palco, visor, mar, { mapa, jogadores, eu, som }) {
   };
   const raioDoNexo = (i) => (mapa.bases.indexOf(i) >= 0 ? NEXO.raio : NEXO.raioExtra);
   const barraV = new THREE.Vector3();
-  const corVida = (dono, v) => (dono === eu ? (v > 0.35 ? '#4be06a' : '#ffb52b') : '#ff4b4b');
+  const corVida = (dono, v) => (dono === eu ? (v > 0.35 ? '#4be06a' : '#ffb52b') : mesmoTime(jogadores, dono, eu) ? '#4fc8ff' : '#ff4b4b');
 
   function desenharPredios(dt, t) {
     for (const l of Object.values(predios3d)) l.comecar();

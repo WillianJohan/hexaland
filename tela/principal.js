@@ -93,7 +93,7 @@ function entregar(v) {
   for (const e of v.ev) painel.evento(e);
   if (v.fim && !acabou) {
     acabou = true;
-    const venci = v.fim.vencedor === sessao.eu;
+    const venci = v.fim.vencedores.includes(sessao.eu);
     som.musica(venci ? 'vitoria' : 'derrota');
     const daqui = partida;
     setTimeout(() => { if (partida !== daqui) return; painel.sairDoComando(); telas.fim(v.fim, sessao.jogadores, sessao.eu, sessao); }, 2600);

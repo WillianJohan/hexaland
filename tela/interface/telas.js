@@ -1,11 +1,13 @@
 // As telas fora da partida: entrada, ajuste, amigos, sala, ajuda, pausa e fim. A tela é montada uma vez; depois só muda o
 // que mudou, para nada pular embaixo do dedo.
-import { CORES, DIFICULDADES, HEROIS, TAMANHOS, heroiPorId } from '../../nucleo/dados.js';
+import { CORES, DIFICULDADES, HEROIS, TAMANHOS, TIMES, heroiPorId, mesmoTime, temTimes } from '../../nucleo/dados.js';
 import { botao, el, emDoisPassos, escrever, girando, redondo, relogio, segmento } from './comum.js';
 import { icone, mapinha } from './icones.js';
 import { miniatura } from './miniaturas.js';
 
 const HEXAS = { pequeno: 7, medio: 13, grande: 19 };
+const MODOS = [['todos', 'Cada um por si'], ['times', 'Times']];
+const contra = (tamanho) => { const n = TAMANHOS[tamanho].vagas / 2; return `${n}x${n}`; };
 const LETRAS = 5; // do código da sala
 const limpar = (texto) => (texto.match(/[?&]sala=([a-z0-9]+)/i)?.[1] ?? texto).toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, LETRAS);
 const DICAS = ['O baú dourado aparece no mapa de todo mundo. Corra!', 'De cima do morro seu golpe dói mais.', 'Na moita ninguém te vê, a não ser de perto.', 'Horta na terra rende quase o dobro.', 'Barril perto do rival? Acerte o barril.', 'Arraste o botão da habilidade para mirar.', 'Perdeu a bandeira? O que você fez ali desaba.'];
@@ -17,6 +19,7 @@ const PAGINAS = [
   ['Tropas', 'No botão Tropas você escolhe onde elas atacam ou defendem.', (cor) => [miniatura('soldado', cor, 96), miniatura('arqueiro', cor, 96), icone('atacar', 60)]],
   ['Evoluir', 'Gaste recursos no botão Evoluir. Uma torre evolui, todas iguais a ela evoluem.', (cor) => [miniatura('torre', cor, 96), icone('evoluir', 60), miniatura('torre', cor, 130)]],
   ['Mais nexus', 'Tomou uma bandeira? Erga outro nexus ali. Você só sai quando o último cair.', (cor) => [miniatura('nexo', cor, 150)]],
+  ['Times', 'No modo Times, aliado não se machuca, vocês veem o mapa juntos e o time vence junto.', (cor) => [miniatura('espada', cor, 110, { corpo: true }), miniatura('arco', TIMES[0].cores[1], 110, { corpo: true })]],
   ['Achados', 'Quebre caixotes, abra baús e use moitas e morros a seu favor.', (cor) => [miniatura('caixote', cor, 90), miniatura('bau', cor, 130), miniatura('moita', cor, 90)]],
 ];
 
@@ -30,7 +33,8 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
   const mostrar = (classe, ...nos) => { sala = entrada = aoVoltar = null; raiz.className = classe; raiz.replaceChildren(...nos.filter(Boolean)); };
   const meuHeroi = () => heroiPorId(ler('heroi', 'espada')) ?? HEROIS[0];
   const corDoHeroi = (h) => CORES[HEROIS.indexOf(h)];
-  const ajuste = () => ({ tamanho: ler('tamanho', 'pequeno'), dificuldade: ler('dificuldade', 'facil') });
+  // times só cabem em mapa de 4 vagas para cima
+  const ajuste = () => { const modo = ler('jogo', 'todos'); const tamanho = ler('tamanho', 'pequeno'); return { modo, tamanho: modo === 'times' && TAMANHOS[tamanho].vagas < 4 ? 'medio' : tamanho, dificuldade: ler('dificuldade', 'facil') }; };
 
   // uma folha por cima da tela; tocar fora fecha
   function folha(classe, titulo, fechar, ...dentro) {
@@ -83,16 +87,23 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
   function ajustar(aoMudar) {
     const frase = el('p', { class: 'apoio' });
     const mapas = el('div', { class: 'mapas' }, Object.entries(TAMANHOS).map(([id, t]) => el('button', { type: 'button', class: 'cartao', 'data-id': id, onclick: toque(() => { guardar('tamanho', id); pintar(); }) }, mapinha(HEXAS[id]), el('b', {}, t.nome), el('small', {}, `${t.vagas} jogadores`))));
+    const modos = segmento(MODOS, ajuste().modo, toque((id) => { guardar('jogo', id); pintar(); }), 'Modo de jogo');
     const rivais = segmento(Object.entries(DIFICULDADES).map(([id, d]) => [id, d.nome]), ajuste().dificuldade, toque((id) => { guardar('dificuldade', id); pintar(); }), 'Força dos rivais');
     const pintar = () => {
-      const { tamanho, dificuldade } = ajuste();
-      for (const b of mapas.children) b.setAttribute('aria-pressed', b.dataset.id === tamanho);
+      const { modo, tamanho, dificuldade } = ajuste();
+      const times = modo === 'times';
+      for (const b of mapas.children) {
+        b.setAttribute('aria-pressed', b.dataset.id === tamanho);
+        b.disabled = times && TAMANHOS[b.dataset.id].vagas < 4;
+        escrever(b.lastChild, times && !b.disabled ? contra(b.dataset.id) : `${TAMANHOS[b.dataset.id].vagas} jogadores`);
+      }
+      modos.marcar(modo);
       rivais.marcar(dificuldade);
       const n = TAMANHOS[tamanho].vagas - 1;
-      frase.textContent = n > 1 ? `${n} rivais, cada um por si.` : 'Você contra 1 rival.';
+      frase.textContent = times ? `Você e ${n > 3 ? '2 aliados' : '1 aliado'} contra ${(n + 1) / 2} rivais.` : n > 1 ? `${n} rivais, cada um por si.` : 'Você contra 1 rival.';
       aoMudar();
     };
-    const f = folha('ajuste', 'Sua partida', null, el('div', { class: 'lados' }, mapas, el('div', {}, rivais, frase)), botao('sol grande', toque(() => { f.remove(); jogar(); }), icone('continuar', 26), 'Jogar'));
+    const f = folha('ajuste', 'Sua partida', null, modos, el('div', { class: 'lados' }, mapas, el('div', {}, rivais, frase)), botao('sol grande', toque(() => { f.remove(); jogar(); }), icone('continuar', 26), 'Jogar'));
     pintar();
   }
 
@@ -127,7 +138,7 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
     const acoes = el('div', { class: 'acoes' });
     const erro = el('div', { class: 'erro', hidden: true, role: 'alert' });
     const configuracao = el('span');
-    const pintarAjuste = () => { const a = ajuste(); configuracao.textContent = `${TAMANHOS[a.tamanho].nome} · ${DIFICULDADES[a.dificuldade].nome}`; };
+    const pintarAjuste = () => { const a = ajuste(); configuracao.textContent = `${a.modo === 'times' ? contra(a.tamanho) : TAMANHOS[a.tamanho].nome} · ${DIFICULDADES[a.dificuldade].nome}`; };
 
     function explicar(e, a) {
       som.aviso('toque');
@@ -200,9 +211,11 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
     };
     const codigo = el('button', { type: 'button', class: 'letras', 'aria-label': `Código ${s.codigo}, toque para copiar`, onclick: copiar }, dica, el('b', {}, s.codigo));
     const vagas = el('ul', { class: 'vagas' });
+    const placa = el('div', { class: 'placa' }, TIMES.map((t) => el('b', { style: { '--cor': t.cores[0] } }, t.nome)));
     const antes = []; // o que cada vaga mostrava
     const escolherHeroi = (id) => { guardar('heroi', id); s.configurar({ heroi: id }); ao.heroi(id); pintar(); };
     const retratos = el('div', { class: 'herois' }, HEROIS.map((h) => el('button', { type: 'button', class: 'cartao', 'data-id': h.id, 'aria-label': h.nome, onclick: toque(() => escolherHeroi(h.id)) }, miniatura(h.id, corDoHeroi(h), 52), el('small', {}, h.nome))));
+    const modo = s.anfitriao && segmento(MODOS, s.modo, toque((v) => { guardar('jogo', v); s.configurar({ modo: v }); }), 'Modo de jogo');
     const mapa = s.anfitriao && segmento(Object.entries(TAMANHOS).map(([id, t]) => [id, `${t.nome} ${t.vagas}`]), s.tamanho, toque((v) => { guardar('tamanho', v); s.configurar({ tamanho: v }); }), 'Tamanho do mapa');
     const mudarBots = (v) => { guardar('bots', v !== 'sem'); if (v !== 'sem') guardar('dificuldade', v); s.configurar(v === 'sem' ? { bots: false } : { bots: true, dificuldade: v }); };
     const bots = s.anfitriao && segmento([['sem', 'Sem bots'], ...Object.entries(DIFICULDADES).map(([id, d]) => [id, d.nome])], '', toque(mudarBots), 'Bots nas vagas livres');
@@ -213,37 +226,59 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
     const deixar = () => { som.aviso('fechar'); ao.sair(); };
     emDoisPassos(sair, 'Sair?', deixar, () => { if (s.lista.length < 2) deixar(); });
 
-    function fazerVaga(k, minha, chegou) {
-      const p = s.lista[k];
-      if (!p) return el('li', { class: 'vaga livre', style: { '--cor': CORES[k] } }, el('span', { class: 'retrato' }, s.bots && icone('robo', 26)), el('div', {}, el('b', {}, s.bots ? 'Bot' : 'Livre'), el('small', {}, s.bots ? 'Dá lugar a gente' : 'Esperando')));
-      const h = heroiPorId(p.heroi);
-      const eu = k === minha;
-      return el('li', { class: chegou ? 'vaga chegou' : 'vaga', style: { '--cor': CORES[k] } }, el('span', { class: 'retrato' }, miniatura(p.heroi, CORES[k], 44)), el('div', {}, el('b', {}, p.nome), el('small', { class: eu ? 'eu' : '' }, p.perdido ? 'Caiu…' : eu ? `Você · ${h.nome}` : h.nome)), p.dono && icone('coroa', 22));
-    }
-    function pintar() {
+    // os lugares na ordem da tela: nos times, a coluna da esquerda é um time e a da direita é o outro
+    function lugares() {
       const minha = s.anfitriao ? 0 : s.naSala;
-      while (vagas.childElementCount > s.vagas) { vagas.lastChild.remove(); antes.pop(); }
-      for (let k = 0; k < s.vagas; k++) {
-        const p = s.lista[k];
-        const agora = p ? `${p.nome}|${p.heroi}|${p.perdido}|${k === minha}` : `livre ${s.bots}`;
-        if (antes[k] === agora) continue;
-        const chegou = !!p && !!antes[k]?.startsWith('livre');
-        const li = fazerVaga(k, minha, chegou);
+      const gente = s.lista.map((p, n) => ({ ...p, n, eu: n === minha }));
+      if (s.modo !== 'times') return Array.from({ length: s.vagas }, (_, k) => ({ p: gente[k], cor: CORES[k] }));
+      const meu = gente[minha]?.time;
+      const lados = [1, 2].map((t) => gente.filter((p) => p.time === t));
+      const cheio = (t) => lados[t - 1].length >= s.vagas / 2;
+      return Array.from({ length: s.vagas }, (_, k) => {
+        const time = (k % 2) + 1;
+        const p = lados[time - 1][k >> 1];
+        const troca = p ? (s.anfitriao || (p.eu && !cheio(3 - time)) ? p.n : undefined) : time !== meu ? minha : undefined;
+        return { p, cor: TIMES[time - 1].cores[k >> 1], troca };
+      });
+    }
+    function fazerVaga({ p, cor, troca }, chegou) {
+      const comBot = s.bots || s.modo === 'times';
+      const muda = troca !== undefined;
+      const h = p && heroiPorId(p.heroi);
+      const dentro = p
+        ? [el('span', { class: 'retrato' }, miniatura(p.heroi, cor, 44)), el('div', {}, el('b', {}, p.nome), el('small', { class: p.eu ? 'eu' : '' }, p.perdido ? 'Caiu…' : p.eu ? `Você · ${h.nome}` : h.nome)), muda ? icone('trocar', 22) : p.dono && icone('coroa', 22)]
+        : [el('span', { class: 'retrato' }, comBot && icone('robo', 26)), el('div', {}, el('b', {}, comBot ? 'Bot' : 'Livre'), el('small', {}, muda ? 'Vir para cá' : comBot ? 'Dá lugar a gente' : 'Esperando'))];
+      const classe = `vaga${p ? '' : ' livre'}${chegou ? ' chegou' : ''}`;
+      const no = muda ? el('button', { type: 'button', class: classe, 'aria-label': p ? `Trocar ${p.nome} de time` : 'Ir para este time', onclick: toque(() => s.configurar({ trocar: troca })) }, ...dentro) : el('div', { class: classe }, ...dentro);
+      return el('li', { style: { '--cor': cor } }, no);
+    }
+    let gente = 0;
+    function pintar() {
+      const times = s.modo === 'times';
+      const casas = lugares();
+      placa.hidden = !times;
+      while (vagas.childElementCount > casas.length) { vagas.lastChild.remove(); antes.pop(); }
+      casas.forEach((c, k) => {
+        const agora = `${times}|${c.cor}|${c.troca}|${c.p ? `${c.p.nome}|${c.p.heroi}|${c.p.perdido}|${c.p.eu}` : `livre ${s.bots}`}`;
+        if (antes[k] === agora) return;
+        const li = fazerVaga(c, !!c.p && s.lista.length > gente && gente > 0 && c.p.n === s.lista.length - 1);
         if (vagas.children[k]) vagas.children[k].replaceWith(li); else vagas.append(li);
-        if (chegou) som.aviso('entrou');
         antes[k] = agora;
-      }
+      });
+      if (gente && s.lista.length > gente) som.aviso('entrou');
+      gente = s.lista.length;
       const h = meuHeroi();
       for (const b of retratos.children) b.setAttribute('aria-pressed', b.dataset.id === h.id);
       convidar.classList.toggle('sol', s.lista.length < 2);
       convidar.classList.toggle('noite', s.lista.length > 1);
-      if (mapa) mapa.marcar(s.tamanho, (id) => TAMANHOS[id].vagas < s.lista.length);
-      if (bots) bots.marcar(s.bots ? s.dificuldade : 'sem');
-      escrever(resumo, `Mapa ${TAMANHOS[s.tamanho].nome.toLowerCase()} · ${s.bots ? `bots no ${DIFICULDADES[s.dificuldade].nome.toLowerCase()}` : 'sem bots'}`);
+      if (mapa) mapa.marcar(s.tamanho, (id) => TAMANHOS[id].vagas < Math.max(s.lista.length, times ? 4 : 0));
+      if (modo) modo.marcar(s.modo);
+      if (bots) bots.marcar(s.bots || times ? s.dificuldade : 'sem', (id) => times && id === 'sem');
+      escrever(resumo, `${times ? `Times ${contra(s.tamanho)}` : 'Cada um por si'} · mapa ${TAMANHOS[s.tamanho].nome.toLowerCase()} · ${s.bots || times ? `bots no ${DIFICULDADES[s.dificuldade].nome.toLowerCase()}` : 'sem bots'}`);
       escrever(espera, `Esperando ${s.lista[0]?.nome ?? 'o dono'} começar`);
     }
-    mostrar('na-sala', el('div', { class: 'sala' }, el('header', {}, sair, el('h2', {}, 'Sala')),
-      el('div', { class: 'metade' }, el('div', { class: 'convite' }, codigo, convidar), vagas),
+    mostrar('na-sala', el('div', { class: 'sala' }, el('header', {}, sair, modo || el('h2', {}, 'Sala')),
+      el('div', { class: 'metade' }, el('div', { class: 'convite' }, codigo, convidar), placa, vagas),
       el('div', { class: 'metade' }, retratos, mapa, bots, !s.anfitriao && resumo, s.anfitriao ? comecar : espera)));
     sala = { s, pintar };
     pintar();
@@ -264,20 +299,23 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
     aoVoltar = voltar;
   }
   function telaFim(fim, jogadores, eu, s) {
-    const venci = fim.vencedor === eu;
-    const v = jogadores[fim.vencedor - 1];
-    const ordem = [...fim.numeros].sort((a, b) => (b.id === fim.vencedor) - (a.id === fim.vencedor) || b.derrubou - a.derrubou);
+    const ganhou = (id) => fim.vencedores.includes(id);
+    const venci = ganhou(eu);
+    const times = temTimes(jogadores);
+    const v = jogadores[fim.vencedores[0] - 1];
+    const dono = v && (times ? `O ${TIMES[v.time - 1].nome}` : v.nome);
+    const ordem = [...fim.numeros].sort((a, b) => ganhou(b.id) - ganhou(a.id) || b.derrubou - a.derrubou);
     const colunas = [['bandeira', 'Bandeiras', 'bandeiras'], ['atacar', 'Vencidas', 'abates'], ['dano', 'Prédios', 'derrubou'], ['tropas', 'Tropas', 'tropas']];
     const principal = s.anfitriao
       ? botao('sol grande', toque(() => ao.denovo()), icone(s.emRede ? 'amigos' : 'repetir', 26), s.emRede ? 'Voltar para a sala' : 'Jogar de novo')
-      : el('p', { class: 'espera' }, `Esperando ${jogadores[0]?.nome ?? 'o dono'}`);
+      : el('p', { class: 'espera' }, `Esperando ${s.lista[0]?.nome ?? 'o dono'}`);
     const pe = el('div', { class: 'acoes' }, principal, botao('noite', toque(() => ao.sair()), icone('inicio', 24), 'Início'));
     // quem estava batendo na tela no fim da partida não aperta nada sem querer
     pe.inert = true;
     setTimeout(() => { pe.inert = false; }, 600);
     mostrar(`sobre fim ${venci ? 'venceu' : 'perdeu'}`, el('div', { class: 'final' },
-      el('div', { class: 'heroi-final' }, el('h1', { class: 'titulo' }, venci ? 'Vitória!' : 'Quase!'), miniatura(jogadores[eu - 1].heroi, CORES[eu - 1], 190, { corpo: true }), el('p', {}, venci ? `O mapa é todo seu, em ${relogio(fim.tempo)}.` : `${v?.nome ?? 'Ninguém'} ficou com o mapa, em ${relogio(fim.tempo)}.`)),
-      el('div', { class: 'metade' }, el('table', {}, el('thead', {}, el('tr', {}, el('th'), colunas.map(([i, t]) => el('th', {}, icone(i, 18), el('small', {}, t))))), el('tbody', {}, ordem.map((n) => el('tr', { class: n.id === eu ? 'eu' : '', style: { '--cor': CORES[n.id - 1] } }, el('td', {}, el('i'), jogadores[n.id - 1].nome), colunas.map(([, , campo]) => el('td', {}, n[campo])))))), pe)));
+      el('div', { class: 'heroi-final' }, el('h1', { class: 'titulo' }, venci ? 'Vitória!' : 'Quase!'), miniatura(jogadores[eu - 1].heroi, jogadores[eu - 1].cor, 190, { corpo: true }), el('p', {}, venci ? `O mapa é todo ${times ? 'do seu time' : 'seu'}, em ${relogio(fim.tempo)}.` : `${dono ?? 'Ninguém'} ficou com o mapa, em ${relogio(fim.tempo)}.`)),
+      el('div', { class: 'metade' }, el('table', {}, el('thead', {}, el('tr', {}, el('th'), colunas.map(([i, t]) => el('th', {}, icone(i, 18), el('small', {}, t))))), el('tbody', {}, ordem.map((n) => el('tr', { class: n.id === eu ? 'eu' : '', style: { '--cor': jogadores[n.id - 1].cor } }, el('td', {}, el('i'), jogadores[n.id - 1].nome), colunas.map(([, , campo]) => el('td', {}, n[campo])))))), pe)));
   }
 
   return {
@@ -294,8 +332,10 @@ export function criarTelas(raiz, { som, ler, guardar, ao }) {
     },
     cartao(s) {
       const dica = DICAS[Math.floor(Math.random() * DICAS.length)];
-      return el('div', { class: 'cartao-fase' }, el('h1', { class: 'titulo' }, s.jogadores.length > 2 ? 'Cada um por si!' : 'Valendo!'),
-        el('ul', {}, s.jogadores.map((j, k) => el('li', { style: { '--cor': CORES[k], '--i': k } }, el('span', { class: 'retrato' }, miniatura(j.heroi, CORES[k], 56)), el('div', {}, el('b', {}, j.nome), el('small', { class: k + 1 === s.eu ? 'eu' : '' }, k + 1 === s.eu ? 'Você' : j.bot ? 'Bot' : heroiPorId(j.heroi).nome))))),
+      const times = temTimes(s.jogadores);
+      const meu = (k) => mesmoTime(s.jogadores, k + 1, s.eu);
+      return el('div', { class: 'cartao-fase' }, el('h1', { class: 'titulo' }, times ? 'Gelo contra Fogo!' : s.jogadores.length > 2 ? 'Cada um por si!' : 'Valendo!'),
+        el('ul', times ? { class: 'times', style: { '--n': s.jogadores.length / 2 } } : {}, s.jogadores.map((j, k) => el('li', { style: { '--cor': j.cor, '--i': k } }, el('span', { class: 'retrato' }, miniatura(j.heroi, j.cor, 56)), el('div', {}, el('b', {}, j.nome), el('small', { class: k + 1 === s.eu ? 'eu' : '' }, k + 1 === s.eu ? 'Você' : times && meu(k) ? (j.bot ? 'Aliado · bot' : 'Aliado') : j.bot ? 'Bot' : heroiPorId(j.heroi).nome))))),
         el('p', {}, dica), el('small', { class: 'pular' }, 'Toque para pular'));
     },
   };

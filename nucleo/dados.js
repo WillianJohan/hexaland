@@ -2,6 +2,12 @@
 // Distâncias em tiles quando o campo termina em "Tiles"; em unidades do mundo (1 tile = 3,46) no resto.
 export const CORES = ['#2f8fff', '#ff4b4b', '#ffc21a', '#a35bff', '#1fcfc0', '#ff74b8'];
 export const NOMES_CORES = ['Azul', 'Vermelho', 'Amarelo', 'Roxo', 'Turquesa', 'Rosa'];
+// os dois lados do modo Times: um de cores frias, outro de cores quentes, para ver de longe quem é de quem
+export const TIMES = [{ nome: 'Time Gelo', cores: [CORES[0], CORES[4], CORES[3]] }, { nome: 'Time Fogo', cores: [CORES[1], CORES[2], CORES[5]] }];
+export const temTimes = (jogadores) => new Set(jogadores.map((j) => j.time)).size < jogadores.length;
+export const coresDe = (jogadores) => (temTimes(jogadores) ? jogadores.map((j, k) => TIMES[j.time - 1].cores[jogadores.slice(0, k).filter((o) => o.time === j.time).length]) : jogadores.map((_, k) => CORES[k]));
+// dono 0 é ninguém: não é do time de ninguém
+export const mesmoTime = (jogadores, a, b) => a === b || (a > 0 && b > 0 && jogadores[a - 1].time === jogadores[b - 1].time);
 
 export const TAMANHOS = {
   pequeno: { nome: 'Pequeno', raio: 13, vagas: 2, popMax: 50 },
@@ -146,7 +152,7 @@ const doHeroi = (n) => ({ grupo: 'heroi', hab: n, max: 3, custo: { m: 35, p: 35,
 export const LINHAS = {
   ...Object.fromEntries(Object.entries(CONSTRUCOES).filter(([, f]) => PASSOS[f.familia]).map(([tipo, f]) => [tipo, { grupo: 'obras', nome: f.nome, max: PASSOS[f.familia].length, passos: PASSOS[f.familia], custo: f.custo }])),
   torreta: doNexo('Torreta', 'O tiro do nexus fica 35% mais forte.', { m: 60, p: 90 }),
-  muralha: doNexo('Muralha', 'Nexus com 25% mais vida. O time leva 7% menos dano.', { m: 50, p: 110 }),
+  muralha: doNexo('Muralha', 'Nexus com 25% mais vida. Herói e tropas levam 7% menos dano.', { m: 50, p: 110 }),
   passo: doNexo('Passo leve', 'Herói e tropas andam 6% mais rápido.', { m: 70, c: 70 }),
   garra: doNexo('Garra', 'Herói, tropas e torres batem 8% mais forte.', { p: 80, c: 70 }),
   fartura: doNexo('Fartura', 'Serraria, pedreira e horta rendem 12% a mais.', { m: 80, p: 50 }),
@@ -177,8 +183,12 @@ export const danoTorre = (tipo, nv) => CONSTRUCOES[tipo].dano * (1 + 0.3 * nv[0]
 export const ritmoTorre = (tipo, nv) => CONSTRUCOES[tipo].ritmo * 0.8 ** nv[1];
 export const alcanceTorre = (tipo, nv) => CONSTRUCOES[tipo].alcanceTiles + nv[2];
 
+// pensa: segundos entre decisões; dano: força dos golpes; exercito/teto: tropas na primeira e na maior onda; habil: chance
+// de usar poder; tregua: segundos até o primeiro ataque a alguém; os três últimos limitam quartéis, bandeiras e nível
 export const DIFICULDADES = {
-  facil: { nome: 'Fácil', pensa: 1.6, renda: 0.7, exercito: 12, habil: 0.25 },
-  medio: { nome: 'Médio', pensa: 0.8, renda: 1, exercito: 12, habil: 0.6 },
-  dificil: { nome: 'Difícil', pensa: 0.35, renda: 1.15, exercito: 16, habil: 1 },
+  passeio: { nome: 'Passeio', pensa: 3, renda: 0.45, dano: 0.55, exercito: 6, teto: 8, habil: 0.05, tregua: 270, quarteis: 1, bandeiras: 1, evolui: 0 },
+  facil: { nome: 'Fácil', pensa: 2.2, renda: 0.6, dano: 0.7, exercito: 8, teto: 12, habil: 0.15, tregua: 180, quarteis: 2, bandeiras: 2, evolui: 1 },
+  medio: { nome: 'Médio', pensa: 1.5, renda: 0.8, dano: 0.88, exercito: 10, teto: 18, habil: 0.35, tregua: 110, quarteis: 3, bandeiras: 3, evolui: 2 },
+  dificil: { nome: 'Difícil', pensa: 1.2, renda: 0.88, dano: 0.92, exercito: 12, teto: 20, habil: 0.5, tregua: 80, quarteis: 4, bandeiras: 4, evolui: 2 },
+  insano: { nome: 'Insano', pensa: 0.5, renda: 1.1, dano: 1, exercito: 14, teto: 28, habil: 0.9, tregua: 0, quarteis: 9, bandeiras: 99, evolui: 9 },
 };

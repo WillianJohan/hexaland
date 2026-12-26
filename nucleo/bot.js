@@ -26,11 +26,14 @@ function guiar(mundo, j, b) {
 
 function proximaObra(mundo, j, b) {
   const tenho = {};
+  const d = mundo.dificuldadeDe(j);
+  let quarteis = 0;
   for (const c of mundo.predios) if (c.dono === j.id && c !== mundo.nexoDe(j.id)) tenho[c.tipo] = (tenho[c.tipo] ?? 0) + 1;
   const quero = {};
   const cabeNexo = mundo.tempo < REGRAS.horaFinal && mundo.donos.some((d, k) => d === j.id && !mundo.nexoEm[k]);
   for (const tipo of b.plano) {
     if (tipo === 'nexo' && !cabeNexo) continue;
+    if (CONSTRUCOES[tipo].familia === 'quartel' && ++quarteis > d.quarteis) continue;
     quero[tipo] = (quero[tipo] ?? 0) + 1;
     if ((tenho[tipo] ?? 0) < quero[tipo] && b.semLugar[tipo] !== mundo.donos.join()) return tipo;
   }
@@ -64,8 +67,28 @@ function lugarPara(mundo, j, tipo) {
 function rivalMaisPerto(mundo, j) {
   const casa = mundo.nexoDe(j.id);
   let melhor = null;
-  for (const o of mundo.jogadores) if (o.id !== j.id && !o.fora && (!melhor || dist(casa, mundo.nexoDe(o.id)) < dist(casa, melhor))) melhor = mundo.nexoDe(o.id);
+  for (const o of mundo.jogadores) if (!o.fora && !mundo.aliados(o.id, j.id) && (!melhor || dist(casa, mundo.nexoDe(o.id)) < dist(casa, melhor))) melhor = mundo.nexoDe(o.id);
   return melhor;
+}
+
+// o que as tropas de um companheiro já estão atacando: indo juntos, dói mais
+function alvoDoTime(mundo, j) {
+  for (const c of mundo.predios) {
+    if (c.dono === j.id || c.ordem?.modo !== 'atacar' || !c.tropas.length || !mundo.aliados(c.dono, j.id)) continue;
+    const alvo = mundo.predioEm[c.ordem.i];
+    if (alvo?.dono && alvo.vida > 0 && !mundo.aliados(alvo.dono, j.id)) return alvo;
+  }
+  return null;
+}
+
+// rival em cima do nexus de um companheiro
+function perigoNoTime(mundo, j) {
+  for (const c of mundo.predios) {
+    if (c.tipo !== 'nexo' || c.dono === j.id || mundo.tempo - (c.ferido ?? -99) > 4 || !mundo.aliados(c.dono, j.id)) continue;
+    const e = inimigoPerto(mundo, j.id, c.x, c.z, 20);
+    if (e) return e;
+  }
+  return null;
 }
 
 function cuidarDaBase(mundo, j, b) {
@@ -84,7 +107,7 @@ function cuidarDaBase(mundo, j, b) {
   // evolui o que tem mais gente usando; nexus e herói entram no sorteio com peso menor
   const peso = {};
   for (const c of mundo.predios) if (c.dono === j.id && LINHAS[c.tipo]) peso[c.tipo] = (peso[c.tipo] ?? 0) + 1;
-  const pode = ORDEM_LINHAS.filter((id) => (peso[id] || LINHAS[id].grupo !== 'obras') && j.pesquisa[id] === undefined && j.evo[id] < LINHAS[id].max && j.h.nivel >= nivelPedido(id, j.evo[id]) && podePagar(j.rec, custoLinha(id, j.evo[id])));
+  const pode = ORDEM_LINHAS.filter((id) => (peso[id] || LINHAS[id].grupo !== 'obras') && j.pesquisa[id] === undefined && j.evo[id] < Math.min(LINHAS[id].max, mundo.dificuldadeDe(j).evolui) && j.h.nivel >= nivelPedido(id, j.evo[id]) && podePagar(j.rec, custoLinha(id, j.evo[id])));
   const nota = (id) => (peso[id] ?? 1) / (1 + j.evo[id]) + mundo.sorte();
   if (pode.length) comandar(mundo, j.id, { c: 'evoluir', linha: pode.map((id) => [nota(id), id]).sort((x, y) => y[0] - x[0])[0][1] });
 }
@@ -103,12 +126,13 @@ function comandarTropas(mundo, j, b, perigo) {
   if (perigo) { b.atacando = false; mandar('defender', mundo.mapa.grade.em(perigo.x, perigo.z)); return; }
   if (b.atacando && gente < d.exercito * 0.3) b.atacando = false;
   // a cada onda, junta mais gente que na anterior
-  if (!b.atacando && gente >= Math.min(d.exercito + b.ondas * 2, 26)) { b.atacando = true; b.ondas++; b.alvo = null; }
+  if (!b.atacando && mundo.tempo >= d.tregua && gente >= Math.min(d.exercito + b.ondas * 2, d.teto)) { b.atacando = true; b.ondas++; b.alvo = null; }
   if (b.atacando) {
-    const alvoVivo = b.alvo && (b.alvo.classe === 'b' ? b.alvo.dono !== j.id : b.alvo.vida > 0);
+    const alvoVivo = b.alvo && (b.alvo.classe === 'b' ? !mundo.aliados(b.alvo.dono, j.id) : b.alvo.vida > 0);
     if (!alvoVivo) {
-      const rivais = mundo.bandeiras.filter((o) => o.dono !== j.id && (o.dono || mundo.sorte() < 0.3)).sort((x, y) => dist(x, casa) - dist(y, casa));
-      b.alvo = rivais.length && (b.ondas < 3 || mundo.sorte() < 0.25) ? rivais[0] : rivalMaisPerto(mundo, j);
+      const rivais = mundo.bandeiras.filter((o) => !mundo.aliados(o.dono, j.id) && (o.dono || mundo.sorte() < 0.3)).sort((x, y) => dist(x, casa) - dist(y, casa));
+      const aliado = alvoDoTime(mundo, j);
+      b.alvo = aliado && mundo.sorte() < 0.7 ? aliado : rivais.length && (b.ondas < 3 || mundo.sorte() < 0.25) ? rivais[0] : rivalMaisPerto(mundo, j);
     }
     if (b.alvo) mandar('atacar', (b.alvo.classe === 'b' && b.alvo.dono && protegida(mundo, b.alvo) ? mundo.nexoEm[mundo.mapa.regiao[b.alvo.i]] : b.alvo).i);
     return;
@@ -132,7 +156,7 @@ function guiarHeroi(mundo, j, b, perigo) {
   const inimigo = inimigoPerto(mundo, j.id, h.x, h.z, 15);
   if (inimigo && mundo.sorte() < mundo.dificuldadeDe(j).habil) {
     let perto = 0;
-    moveisPerto(mundo, h.x, h.z, 7, (e) => { if (e.dono !== j.id) perto += e.classe === 'h' ? 3 : 1; });
+    moveisPerto(mundo, h.x, h.z, 7, (e) => { if (!mundo.aliados(e.dono, j.id)) perto += e.classe === 'h' ? 3 : 1; });
     const n = Math.floor(mundo.sorte() * 3);
     const { id } = f.habilidades[n];
     const defesa = id === 'cura';
@@ -146,11 +170,13 @@ function guiarHeroi(mundo, j, b, perigo) {
   // sozinho não entra em alcance de exército: recua para casa e volta depois
   let contra = 0;
   let favor = 1.5 * vida;
-  moveisPerto(mundo, h.x, h.z, 13, (e) => { const k = e.classe === 'h' ? 2.5 * (e.vida / e.vidaMax) : 0.45; if (e === h) return; if (e.dono === j.id) favor += k; else contra += k; });
+  moveisPerto(mundo, h.x, h.z, 13, (e) => { const k = e.classe === 'h' ? 2.5 * (e.vida / e.vidaMax) : 0.45; if (e === h) return; if (mundo.aliados(e.dono, j.id)) favor += k; else contra += k; });
   if (contra > favor * 1.6 + 1) { b.destino = ir(h, casa, 4); return; }
   const bau = mundo.coisas.filter((c) => c.tipo === 'bau' && dist(h, c) < 42).sort((x, y) => dist(h, x) - dist(h, y))[0];
   if (bau && vida > 0.5) { b.destino = ir(h, bau, 2.4); return; }
-  const tomar = mundo.bandeiras.filter((o) => o.dono !== j.id && !(o.dono && protegida(mundo, o)) && !(b.evitar[o.n] > mundo.tempo)).sort((x, y) => dist(h, x) + dist(casa, x) * 0.6 + (x.dono ? 14 : 0) - dist(h, y) - dist(casa, y) * 0.6 - (y.dono ? 14 : 0))[0];
+  const { bandeiras, tregua } = mundo.dificuldadeDe(j);
+  const cheio = mundo.bandeiras.reduce((n, o) => n + (o.dono === j.id ? 1 : 0), 0) >= bandeiras;
+  const tomar = !cheio && mundo.bandeiras.filter((o) => (!o.dono || mundo.tempo >= tregua) && !mundo.aliados(o.dono, j.id) && !(o.dono && protegida(mundo, o)) && !(b.evitar[o.n] > mundo.tempo)).sort((x, y) => dist(h, x) + dist(casa, x) * 0.6 + (x.dono ? 14 : 0) - dist(h, y) - dist(casa, y) * 0.6 - (y.dono ? 14 : 0))[0];
   // sem recurso para a próxima obra logo no começo: colhe um pouco à mão
   if (tomar && !(b.atacando && b.alvo && mundo.sorte() < 0.5)) {
     if (tomar !== b.meta) { b.meta = tomar; b.desde = mundo.tempo; }
@@ -172,7 +198,8 @@ export function passoBot(mundo, j, dt) {
   if (b.espera > 0) { if (mundo.passos % 3 === 0) guiar(mundo, j, b); return; }
   b.espera = mundo.dificuldadeDe(j).pensa * (0.8 + mundo.sorte() * 0.4);
   const casa = mundo.nexoDe(j.id);
-  const perigo = inimigoPerto(mundo, j.id, casa.x, casa.z, 24);
+  // a própria casa vem primeiro; sem nada nela e sem ataque em andamento, acode o companheiro
+  const perigo = inimigoPerto(mundo, j.id, casa.x, casa.z, 24) ?? (b.atacando ? null : perigoNoTime(mundo, j));
   cuidarDaBase(mundo, j, b);
   comandarTropas(mundo, j, b, perigo);
   guiarHeroi(mundo, j, b, perigo);

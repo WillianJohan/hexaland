@@ -54,12 +54,12 @@ export function passoTropa(mundo, u, dt) {
   if (u.olhar <= 0) {
     u.olhar = 0.35 + mundo.sorte() * 0.15;
     u.alvo = escolherAlvo(mundo, u, f, ordem);
-    if (!u.alvo && mundo.tempo - u.ferido > 4 && mundo.donoDoTile(mundo.mapa.grade.em(u.x, u.z)) === u.dono) u.vida = Math.min(u.vidaMax, u.vida + u.vidaMax * REGRAS.curaEmCasa * 0.4);
+    if (!u.alvo && mundo.tempo - u.ferido > 4 && mundo.aliados(mundo.donoDoTile(mundo.mapa.grade.em(u.x, u.z)), u.dono)) u.vida = Math.min(u.vidaMax, u.vida + u.vidaMax * REGRAS.curaEmCasa * 0.4);
   }
   let vx = 0;
   let vz = 0;
   const ir = (p) => { const v = seguir(mundo, u, p); const d = dist(u, v) || 1; vx = (v.x - u.x) / d; vz = (v.z - u.z) / d; };
-  if (u.alvo && (u.alvo.vida <= 0 || u.alvo.dono === u.dono || u.alvo.oculto)) u.alvo = null;
+  if (u.alvo && (u.alvo.vida <= 0 || mundo.aliados(u.alvo.dono, u.dono) || u.alvo.oculto)) u.alvo = null;
   if (u.alvo) {
     const { alvo } = u;
     const dx = alvo.x - u.x;

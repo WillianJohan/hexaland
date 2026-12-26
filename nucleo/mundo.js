@@ -6,7 +6,7 @@ import { criarCoisa, passoCoisas } from './achados.js';
 import { avisar, esconder, passoProjeteis, passoZonas, repartirCelas } from './combate.js';
 import { evolucaoNova, passoEvolucao } from './evolucao.js';
 import { cairPredio, criarNexo, passoPredio } from './construcoes.js';
-import { CONSTRUCOES, DIFICULDADES, REGRAS, TESOURO, TROPAS, maxTropas } from './dados.js';
+import { CONSTRUCOES, DIFICULDADES, REGRAS, TESOURO, TROPAS, maxTropas, mesmoTime } from './dados.js';
 import { criarHeroi, ganharXp, matarHeroi, passoHeroi } from './herois.js';
 import { RAIO_SOLIDO, gerarMapa } from './mapa.js';
 import { criarSorte } from './sorte.js';
@@ -15,7 +15,8 @@ import { atualizarVisao, criarVisao } from './visao.js';
 
 export const DT = 1 / 20;
 
-// jogadores: [{ nome, heroi, bot: '' | 'facil' | 'medio' | 'dificil' }]; os ids saem de 1 em diante, na ordem
+// jogadores: [{ nome, heroi, bot: '' ou um nível de DIFICULDADES, time }]; os ids saem de 1 em diante, na ordem. Sem
+// `time`, cada um é o próprio time. O mapa põe os nexus em roda nessa mesma ordem: companheiros juntos na lista são vizinhos
 export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
   const mapa = gerarMapa({ tamanho, semente, jogadores: jogadores.length });
   let id = 100;
@@ -29,6 +30,7 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
     celas: new Array(mapa.grade.total), ocupadas: [],
     novoId: () => ++id,
     jogador: (n) => mundo.jogadores[n - 1],
+    aliados: (a, b) => mesmoTime(mundo.jogadores, a, b),
     donoDoTile: (i) => (i >= 0 && mapa.regiao[i] >= 0 ? mundo.donos[mapa.regiao[i]] : 0),
     nexoDe: (n) => mundo.nexos[n - 1],
     fichaDe: (c) => CONSTRUCOES[c.tipo],
@@ -40,7 +42,7 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
   mundo.nexos = jogadores.map((_, k) => criarNexo(mundo, k + 1, mapa.bases[k], evolucoes[k].nv.nexo)); // o principal de cada um
   for (let k = jogadores.length; k < mapa.bases.length; k++) criarBandeira(mundo, mapa.bases[k], k - jogadores.length);
   mundo.jogadores = jogadores.map((d, k) => ({
-    id: k + 1, nome: d.nome, heroi: d.heroi, bot: d.bot || '', mente: null, rec: { ...REGRAS.inicio }, pop: 0, fora: false, entrada: { x: 0, z: 0 }, h: null,
+    id: k + 1, nome: d.nome, heroi: d.heroi, bot: d.bot || '', time: d.time ?? k + 1, mente: null, rec: { ...REGRAS.inicio }, pop: 0, fora: false, entrada: { x: 0, z: 0 }, h: null,
     ...evolucoes[k], visao: criarVisao(mapa.grade), numeros: { abates: 0, herois: 0, mortes: 0, bandeiras: 0, obras: 0, tropas: 0, derrubou: 0, achados: 0 },
   }));
   for (const j of mundo.jogadores) j.h = criarHeroi(mundo, j, mundo.nexos[j.id - 1]);
@@ -58,13 +60,19 @@ export function eliminar(mundo, id, por = 0) {
   avisar(mundo, { e: 'eliminado', dono: id, por, x: mundo.nexoDe(id).x, z: mundo.nexoDe(id).z, geral: true });
   for (const c of mundo.predios) if (c.dono === id) { c.vida = 0; c.ultimo = 0; }
   for (const u of mundo.tropas) if (u.dono === id) { u.vida = 0; u.ultimo = 0; }
-  for (const b of mundo.bandeiras) if (b.dono === id) perderBandeira(mundo, b, por);
+  for (const b of mundo.bandeiras) {
+    if (b.dono !== id) continue;
+    // companheiro com nexus de pé ali herda a área, em vez de ver o nexus desabar
+    const nexo = mundo.nexoEm[mundo.mapa.regiao[b.i]];
+    if (nexo && nexo.dono !== id && nexo.vida > 0 && mundo.aliados(nexo.dono, id)) { b.dono = nexo.dono; mundo.donos[mundo.jogadores.length + b.n] = nexo.dono; } else perderBandeira(mundo, b, por);
+  }
   mundo.minas = mundo.minas.filter((m) => m.dono !== id);
   mundo.donos[id - 1] = 0;
   const vivos = mundo.jogadores.filter((o) => !o.fora);
-  if (vivos.length <= 1) {
-    mundo.fim = { vencedor: vivos[0]?.id ?? 0, tempo: mundo.tempo };
-    avisar(mundo, { e: 'fim', vencedor: mundo.fim.vencedor, geral: true });
+  if (vivos.every((o) => o.time === vivos[0].time)) {
+    // quem já tinha caído vence junto com o time
+    mundo.fim = { vencedores: mundo.jogadores.filter((o) => o.time === vivos[0]?.time).map((o) => o.id), tempo: mundo.tempo };
+    avisar(mundo, { e: 'fim', geral: true });
   }
 }
 

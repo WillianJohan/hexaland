@@ -25,8 +25,8 @@ export async function entrar({ codigo, nome, heroi, ao = {}, transporte = peerjs
   let ultimaDirecao = '';
 
   const s = {
-    anfitriao: false, emRede: true, codigo, fase: 'sala', tamanho: 'pequeno', bots: true, dificuldade: 'medio', eu: 1, naSala: 0, vagas: 2, lista: [], jogadores: [], mapa: null, pausado: false, atraso: 0.08,
-    configurar(o) { if (o.heroi) ligacao?.enviar({ t: 'heroi', heroi: o.heroi }); },
+    anfitriao: false, emRede: true, codigo, fase: 'sala', tamanho: 'pequeno', modo: 'todos', bots: true, dificuldade: 'medio', eu: 1, naSala: 0, vagas: 2, lista: [], jogadores: [], mapa: null, pausado: false, atraso: 0.08,
+    configurar(o) { if (o.heroi) ligacao?.enviar({ t: 'heroi', heroi: o.heroi }); if (o.trocar !== undefined) ligacao?.enviar({ t: 'trocar' }); },
     comandar(c) {
       if (c.c === 'mover') { const d = `${c.x.toFixed(2)}${c.z.toFixed(2)}`; if (d === ultimaDirecao) return; ultimaDirecao = d; }
       ligacao?.enviar({ t: 'c', c });
@@ -42,7 +42,7 @@ export async function entrar({ codigo, nome, heroi, ao = {}, transporte = peerjs
   const LER = {
     sala(m) {
       chave = m.chave;
-      Object.assign(s, { naSala: m.eu, tamanho: m.tamanho, bots: m.bots, dificuldade: m.dificuldade, vagas: m.vagas, lista: m.lista });
+      Object.assign(s, { naSala: m.eu, tamanho: m.tamanho, modo: m.modo, bots: m.bots, dificuldade: m.dificuldade, vagas: m.vagas, lista: m.lista });
       if (m.fase === 'sala' && s.fase !== 'sala') { s.fase = 'sala'; ao.voltou?.(s); }
       if (aceitar) { aceitar(s); aceitar = negar = null; }
       ao.mudou?.(s);

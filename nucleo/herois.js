@@ -40,7 +40,8 @@ export function ganharXp(mundo, dono, xp) {
   }
 }
 
-const nexoMaisPerto = (mundo, h) => { let melhor = mundo.nexoDe(h.dono); for (const c of mundo.nexoEm) if (c && c.dono === h.dono && c.pronto === 1 && dist(c, h) < dist(melhor, h)) melhor = c; return melhor; };
+// `serve`: de quem pode ser o nexus
+const nexoMaisPerto = (mundo, h, serve) => { let melhor = mundo.nexoDe(h.dono); for (const c of mundo.nexoEm) if (c && serve(c.dono) && c.pronto === 1 && dist(c, h) < dist(melhor, h)) melhor = c; return melhor; };
 const velocidadeDe = (h, j) => heroiPorId(h.tipo).velocidade * (1 + POR_NIVEL.passo * j.evo.passo) * (h.lento > 0 ? 0.6 : 1) * (h.furia > 0 ? 1.15 : 1) * (h.gelo > 0 || h.preso > 0 ? 0 : 1);
 
 function bater(mundo, h, f) {
@@ -99,8 +100,8 @@ export function passoHeroi(mundo, j, dt) {
   const { h } = j;
   const f = heroiPorId(h.tipo);
   for (let n = 0; n < 3; n++) h.recargas[n] = Math.max(0, h.recargas[n] - dt);
-  const nexo = nexoMaisPerto(mundo, h); // cura e renasce no mais próximo
   if (h.morto) {
+    const nexo = nexoMaisPerto(mundo, h, (dono) => dono === j.id);
     j.volta = nexo.i;
     h.morto -= dt;
     if (h.morto <= 0) {
@@ -124,9 +125,9 @@ export function passoHeroi(mundo, j, dt) {
     deslocar(h, x * k, z * k, dt, mundo.mapa, mundo.solidos);
   }
   const i = mundo.mapa.grade.em(h.x, h.z);
-  const minha = mundo.donoDoTile(i) === j.id;
-  if (dist(h, nexo) < 9) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaNoNexo * dt);
-  else if (minha && mundo.tempo - h.ferido > 3) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaEmCasa * dt);
+  const doTime = (dono) => mundo.aliados(dono, j.id);
+  if (dist(h, nexoMaisPerto(mundo, h, doTime)) < 9) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaNoNexo * dt);
+  else if (doTime(mundo.donoDoTile(i)) && mundo.tempo - h.ferido > 3) h.vida = Math.min(h.vidaMax, h.vida + h.vidaMax * REGRAS.curaEmCasa * dt);
   if (h.gelo > 0) { h.giro = 0; return; }
   if (h.giro > 0) {
     h.golpe = mundo.tempo;

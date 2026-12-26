@@ -118,7 +118,7 @@ export function passoPredio(mundo, c, dt) {
   if (c.vida <= 0) return; // já caiu neste passo: nem obra nem conserto trazem de volta
   const j = mundo.jogador(c.dono);
   const f = CONSTRUCOES[c.tipo];
-  c.ruindo = mundo.donoDoTile(c.i) !== c.dono;
+  c.ruindo = !mundo.aliados(mundo.donoDoTile(c.i), c.dono); // se o companheiro retomar a área, a obra se salva
   if (c.ruindo) { c.vida -= c.vidaMax * REGRAS.ruina * dt; return; }
   if (c.pronto < 1) {
     c.pronto = Math.min(1, c.pronto + dt / f.obra);
@@ -127,7 +127,7 @@ export function passoPredio(mundo, c, dt) {
     return;
   }
   if (c.tipo === 'nexo' && mundo.tempo > REGRAS.horaFinal) {
-    const bandeiras = mundo.bandeiras.reduce((n, b) => n + (b.dono === c.dono ? 1 : 0), 0);
+    const bandeiras = mundo.bandeiras.reduce((n, b) => n + (mundo.aliados(b.dono, c.dono) ? 1 : 0), 0);
     c.vida -= c.vidaMax * NEXO.ruinaFinal * ((mundo.tempo - REGRAS.horaFinal) / 240) * (c.raio === NEXO.raioExtra ? 3 : 1) / (1 + bandeiras) * dt;
   }
   if (c.tipo === 'nexo') { vigiar(mundo, c, dt, NEXO.alcanceTiles + (c.nv[0] > 2 ? 1 : 0), NEXO.dano * (1 + POR_NIVEL.torreta * c.nv[0]), NEXO.ritmo, 'magia', {}); return; } // só o nexus não se conserta sozinho

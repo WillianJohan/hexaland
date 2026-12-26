@@ -16,15 +16,15 @@ function interessa(mundo, j, e) {
   const ve = (x, z) => { const i = mundo.mapa.grade.em(x, z); return i >= 0 && j.visao.visivel[i]; };
   return ve(e.x, e.z) || (e.x2 !== undefined && ve(e.x2, e.z2));
 }
-// a notícia é de todos, mas o lugar só vai para o dono: senão a névoa vazaria
+// a notícia é de todos, mas o lugar só vai para o time do dono: senão a névoa vazaria
 const semLugar = (e) => { const { x, z, ...resto } = e; return resto; };
-export const eventosDe = (mundo, j) => mundo.eventos.filter((e) => interessa(mundo, j, e)).map((e) => ((e.e === 'nexoCaiu' || e.e === 'eliminado') && e.dono !== j.id ? semLugar(e) : e));
+export const eventosDe = (mundo, j) => mundo.eventos.filter((e) => interessa(mundo, j, e)).map((e) => ((e.e === 'nexoCaiu' || e.e === 'eliminado') && !mundo.aliados(e.dono, j.id) ? semLugar(e) : e));
 
 export function montarVista(mundo, id, eventos = []) {
   const j = mundo.jogador(id);
   const { grade } = mundo.mapa;
   const { visivel } = j.visao;
-  const ve = (e) => e.dono === id || (!e.oculto && visivel[grade.em(e.x, e.z)]);
+  const ve = (e) => mundo.aliados(e.dono, id) || (!e.oculto && visivel[grade.em(e.x, e.z)]);
   const { h } = j;
   const vista = {
     t: d1(mundo.tempo),
@@ -33,7 +33,7 @@ export function montarVista(mundo, id, eventos = []) {
       rec: h.recargas.map(d1), morto: j.fora ? -1 : d1(h.morto), tarefa: h.tarefa ? h.tarefa.i : -1, fora: j.fora ? 1 : 0, volta: j.volta ?? -1,
       evo: ORDEM_LINHAS.map((id) => j.evo[id]).join(''), anda: Object.keys(j.pesquisa).map((id) => [id, d1(1 - j.pesquisa[id] / tempoLinha(j.evo[id]))]),
     },
-    h: [], u: [], minas: mundo.minas.filter((m) => m.dono === id).map((m) => [d1(m.x), d1(m.z)]),
+    h: [], u: [], minas: mundo.minas.filter((m) => mundo.aliados(m.dono, id)).map((m) => [d1(m.x), d1(m.z)]),
     predios: j.visao.predios, bandeiras: j.visao.bandeiras, coisas: j.visao.coisas, visivel, versao: j.visao.versao,
     fora: mundo.jogadores.filter((o) => o.fora).map((o) => o.id), fim: null, ev: eventos,
   };

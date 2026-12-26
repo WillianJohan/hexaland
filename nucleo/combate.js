@@ -1,5 +1,5 @@
 // Quem fere quem: procurar alvo, tirar vida, projétil e zona no chão.
-import { POR_NIVEL, REGRAS } from './dados.js';
+import { DIFICULDADES, POR_NIVEL, REGRAS } from './dados.js';
 import { MOITA } from './mapa.js';
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -35,7 +35,7 @@ export function inimigoPerto(mundo, dono, x, z, raio) {
   let melhor = null;
   let menor = Infinity;
   moveisPerto(mundo, x, z, raio, (e) => {
-    if (e.dono === dono || e.oculto) return;
+    if (e.oculto || mundo.aliados(e.dono, dono)) return;
     const d = Math.hypot(e.x - x, e.z - z) - e.raio;
     if (d < menor) { menor = d; melhor = e; }
   });
@@ -50,7 +50,7 @@ export function predioPerto(mundo, dono, x, z, raio, bandeiras = false) {
   let menor = raio;
   mundo.mapa.grade.emVolta(i, Math.ceil(raio / 3) + 1, (k) => {
     const c = mundo.predioEm[k];
-    if (!c || c.dono === dono || c.vida <= 0 || (c.classe === 'b' && (!bandeiras || !c.dono))) return;
+    if (!c || c.vida <= 0 || mundo.aliados(c.dono, dono) || (c.classe === 'b' && (!bandeiras || !c.dono))) return;
     const d = Math.hypot(c.x - x, c.z - z) - c.raio;
     if (d < menor) { menor = d; melhor = c; }
   });
@@ -73,14 +73,16 @@ export function coisaPerto(mundo, dono, x, z, raio) {
 }
 
 // nexus de pé na área segura a bandeira dela: primeiro cai o nexus
-export const protegida = (mundo, b) => { const c = mundo.nexoEm[mundo.mapa.regiao[b.i]]; return !!c && c.dono === b.dono && c.pronto === 1 && mundo.tempo <= REGRAS.horaFinal; };
+export const protegida = (mundo, b) => { const c = mundo.nexoEm[mundo.mapa.regiao[b.i]]; return !!c && mundo.aliados(c.dono, b.dono) && c.pronto === 1 && mundo.tempo <= REGRAS.horaFinal; };
 
 export function ferir(mundo, alvo, dano, autor, { predio = 1, lento = 0, gelo = 0, preso = 0 } = {}) {
-  if (alvo.vida <= 0 || alvo.dono === autor.dono || alvo.morto) return;
+  if (alvo.vida <= 0 || alvo.morto || mundo.aliados(alvo.dono, autor.dono)) return;
   if (alvo.classe === 'b' && !alvo.dono) return;
   if (alvo.classe === 'o') { if (alvo.tipo !== 'bau') { alvo.vida -= dano; alvo.ultimo = autor.dono; } return; }
   const evo = mundo.jogador(alvo.dono)?.evo;
   let d = dano * (1 + POR_NIVEL.garra * (mundo.jogador(autor.dono)?.evo.garra ?? 0));
+  const { bot } = mundo.jogador(autor.dono) ?? {};
+  if (bot) d *= DIFICULDADES[bot].dano;
   if (alvo.classe === 'c' || alvo.classe === 'b') {
     if (alvo.classe === 'b' && protegida(mundo, alvo)) return;
     d *= predio * (mundo.tempo > REGRAS.horaFinal ? 1 : 1 - POR_NIVEL.blindagem * (evo?.muralha ?? 0));
@@ -104,7 +106,7 @@ export function ferir(mundo, alvo, dano, autor, { predio = 1, lento = 0, gelo = 
 function avisarAtaque(mundo, nexo) {
   if (mundo.tempo - (nexo.alarme ?? -99) < 12) return;
   nexo.alarme = mundo.tempo;
-  avisar(mundo, { e: 'alarme', para: nexo.dono, x: nexo.x, z: nexo.z });
+  for (const j of mundo.jogadores) if (mundo.aliados(j.id, nexo.dono)) avisar(mundo, { e: 'alarme', para: j.id, dono: nexo.dono, x: nexo.x, z: nexo.z });
 }
 
 export function ferirArea(mundo, x, z, raio, dano, autor, opcoes = {}) {
@@ -130,7 +132,7 @@ export function atirar(mundo, autor, alvo, tiro, dano, { area = 0, predio = 1, l
 // a cúpula rival no caminho: cobre onde o tiro chega e não cobre de onde ele saiu
 function aparado(mundo, p) {
   const dentro = (z, x, zz) => Math.hypot(z.x - x, z.z - zz) <= z.raio;
-  return mundo.zonas.some((z) => z.abrigo && z.dono !== p.dono && dentro(z, p.x, p.z) && !dentro(z, p.x0, p.z0));
+  return mundo.zonas.some((z) => z.abrigo && !mundo.aliados(z.dono, p.dono) && dentro(z, p.x, p.z) && !dentro(z, p.x0, p.z0));
 }
 export function passoProjeteis(mundo, dt) {
   const { voando } = mundo;
@@ -155,7 +157,7 @@ export function esconder(mundo) {
     const i = grade.em(e.x, e.z);
     if (i < 0 || tiles[i] !== MOITA || mundo.predioEm[i] || mundo.tempo - e.golpe < 1.2) return false;
     let achado = false;
-    moveisPerto(mundo, e.x, e.z, REGRAS.acharNaMoita, (o) => { if (o.dono !== e.dono) achado = true; });
+    moveisPerto(mundo, e.x, e.z, REGRAS.acharNaMoita, (o) => { if (!mundo.aliados(o.dono, e.dono)) achado = true; });
     return !achado;
   };
   for (const j of mundo.jogadores) j.h.oculto = !j.fora && !j.h.morto && some(j.h);
@@ -175,7 +177,7 @@ export function criarQueda(mundo, { cai, de, ...z }) {
 function agir(mundo, z) {
   if (z.abrigo) return;
   if (z.atira) { const alvo = inimigoPerto(mundo, z.dono, z.x, z.z, z.raio) ?? predioPerto(mundo, z.dono, z.x, z.z, z.raio, true); if (alvo) atirar(mundo, z, alvo, z.atira, z.dano, { predio: 0.6 }); return; }
-  if (z.cura) { moveisPerto(mundo, z.x, z.z, z.raio, (e) => { if (e.dono === z.dono) e.vida = Math.min(e.vidaMax, e.vida + (e.classe === 'h' ? z.cura : e.vidaMax * 0.12)); }); return; }
+  if (z.cura) { moveisPerto(mundo, z.x, z.z, z.raio, (e) => { if (mundo.aliados(e.dono, z.dono)) e.vida = Math.min(e.vidaMax, e.vida + (e.classe === 'h' ? z.cura : e.vidaMax * 0.12)); }); return; }
   ferirArea(mundo, z.x, z.z, z.raio, z.dano, z, { predio: z.predio ?? 0.5, lento: z.lento, gelo: z.gelo });
   if (!z.queda) return;
   avisar(mundo, { e: 'boom', x: z.x, z: z.z, r: z.raio, tipo: z.tipo });

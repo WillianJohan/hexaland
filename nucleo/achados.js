@@ -50,10 +50,10 @@ function quebrar(mundo, c) {
 function abrir(mundo, c, dt) {
   const quem = new Set();
   moveisPerto(mundo, c.x, c.z, TESOURO.perto, (e) => { if (e.classe === 'h') quem.add(e.dono); });
-  if (quem.size !== 1) { if (!quem.size) c.abre = Math.max(0, c.abre - dt / 3); return; }
+  const [id] = quem; // o primeiro do time a encostar fica com ele
+  if (!quem.size || [...quem].some((o) => !mundo.aliados(o, id))) { if (!quem.size) c.abre = Math.max(0, c.abre - dt / 3); return; }
   c.abre += dt / TESOURO.segundos;
   if (c.abre < 1) return;
-  const [id] = quem;
   tirar(mundo, c);
   mundo.jogador(id).h.furia = TESOURO.furia;
   dar(mundo, c, id, { ...TESOURO.ganho, vida: 1 }, TESOURO.xp);
@@ -69,7 +69,9 @@ function lugar(mundo) {
   for (let n = 0; n < 40; n++) {
     const i = mundo.sorte.de(grade.validos);
     if ((tiles[i] !== GRAMA && tiles[i] !== TERRA) || mundo.predioEm[i] || mundo.coisaEm[i] || mundo.donoDoTile(i)) continue;
-    const d = vivos.map((j) => dist({ x: grade.X[i], z: grade.Z[i] }, mundo.nexoDe(j.id))).sort((a, b) => a - b);
+    const perto = new Map(); // de cada time, o nexus mais próximo
+    for (const j of vivos) perto.set(j.time, Math.min(perto.get(j.time) ?? Infinity, dist({ x: grade.X[i], z: grade.Z[i] }, mundo.nexoDe(j.id))));
+    const d = [...perto.values()].sort((a, b) => a - b);
     if (d[0] < 24 || mundo.coisas.some((c) => c.tipo === 'bau' && grade.dist(c.i, i) < 6)) continue;
     const k = d[1] === undefined ? 0 : d[1] - d[0];
     if (k < nota) { nota = k; melhor = i; }

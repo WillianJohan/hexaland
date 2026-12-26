@@ -106,7 +106,7 @@ export function criarEvolucao(raiz, { partida, eu, linha, ao }) {
     linhas = ids.map((id) => linha(id));
     topo = aba === 'heroi' ? heroi() : null;
     const abas = segmento(ABAS, aba, (v) => { if (v !== aba) { ao.tocou(); abrirAba(v); } }, 'O que evoluir');
-    const frase = { obras: 'Vale para todas do mesmo tipo, as de agora e as próximas.', nexo: 'Vale para o time inteiro e para todos os seus nexus.' }[aba];
+    const frase = { obras: 'Vale para todas do mesmo tipo, as de agora e as próximas.', nexo: 'Vale para seu herói, suas tropas e todos os seus nexus.' }[aba];
     raiz.replaceChildren(abas, el('div', { class: 'rolo' }, frase && el('p', { class: 'apoio' }, frase), topo, linhas), redondo('fechar', 'Fechar', () => ao.fechar(), 'fecha'));
     atualizar();
   }

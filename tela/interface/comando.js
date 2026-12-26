@@ -1,5 +1,5 @@
 // O comando das tropas: escolher quem vai, atacar ou defender, e tocar no mapa. Depois da ordem a câmera volta sozinha.
-import { CONSTRUCOES, CORES, TROPAS } from '../../nucleo/dados.js';
+import { CONSTRUCOES, TROPAS } from '../../nucleo/dados.js';
 import { botao, el } from './comum.js';
 import { icone } from './icones.js';
 import { miniatura } from './miniaturas.js';
@@ -9,8 +9,8 @@ const TIPOS = Object.keys(TROPAS);
 const tropaDe = (c) => CONSTRUCOES[c.tipo].tropa;
 
 export function criarComando(raiz, { som, ler, guardar, sessao, partida, visor, ao }) {
-  const { eu } = sessao;
-  const cor = CORES[eu - 1];
+  const { eu, jogadores } = sessao;
+  const cor = jogadores[eu - 1].cor;
   let aberto = null; // { ids, modo, volta }
   let pintado = '';
   const quarteis = () => [...partida.vista.predios.values()].filter((c) => c.dono === eu && c.n !== undefined && c.pronto === 1);

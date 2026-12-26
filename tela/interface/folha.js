@@ -1,6 +1,6 @@
 // A folha do tile escolhido: o que dá para fazer ali. É montada quando o assunto muda; o resto (preço que falta, vida,
 // obra andando) se atualiza no lugar, para o botão nunca trocar embaixo do dedo.
-import { BANDEIRA, COISAS, CONSTRUCOES, CORES, ORDEM_CONSTRUCOES, RECURSOS, REGRAS, maxTropas, podePagar } from '../../nucleo/dados.js';
+import { BANDEIRA, COISAS, CONSTRUCOES, ORDEM_CONSTRUCOES, RECURSOS, REGRAS, maxTropas, mesmoTime, podePagar } from '../../nucleo/dados.js';
 import { botao, el, emDoisPassos, escrever, redondo } from './comum.js';
 import { icone } from './icones.js';
 import { miniatura } from './miniaturas.js';
@@ -13,7 +13,8 @@ const PARADOS = {
 
 export function criarFolha(raiz, { som, ler, guardar, sessao, partida, visor, linhaEvolucao, ao }) {
   const { eu, jogadores, mapa } = sessao;
-  const cor = CORES[eu - 1];
+  const cor = jogadores[eu - 1].cor;
+  const amigo = (id) => mesmoTime(jogadores, id, eu);
   let tile = -1;
   let chave = '';
   let vivo = null; // atualiza a parte que muda
@@ -98,18 +99,19 @@ export function criarFolha(raiz, { som, ler, guardar, sessao, partida, visor, li
     if (r < 0) { someEm = 2.5; return [linha(icone('bandeira', 34), 'Terra de ninguém', 'Longe de qualquer bandeira: aqui não se constrói.')]; }
     const d = partida.donoDoTile(i);
     const base = mapa.bases[r];
-    const f = linha(icone(r < mapa.nexos ? 'nexo' : 'bandeira', 34), d ? `Terreno de ${jogadores[d - 1].nome}` : 'Terreno livre', r < mapa.nexos ? 'É a casa de um rival.' : 'Tome a bandeira desta área para construir aqui.', botao('noite', () => ao.espiar(mapa.grade.X[base], mapa.grade.Z[base]), icone('ver', 22), 'Mostrar'));
-    if (d) f.style.setProperty('--dono', CORES[d - 1]);
+    const f = linha(icone(r < mapa.nexos ? 'nexo' : 'bandeira', 34), d ? `Terreno de ${jogadores[d - 1].nome}` : 'Terreno livre', r < mapa.nexos && !d ? `A casa de ${jogadores[r].nome} caiu.` : amigo(d) ? 'É do seu time: aqui você se cura, mas só constrói no que é seu.' : r < mapa.nexos ? 'É a casa de um rival.' : 'Tome a bandeira desta área para construir aqui.', botao('noite', () => ao.espiar(mapa.grade.X[base], mapa.grade.Z[base]), icone('ver', 22), 'Mostrar'));
+    if (d) f.style.setProperty('--dono', jogadores[d - 1].cor);
     return [f];
   }
 
   // ---- o que já está de pé
-  function deRival(c) {
-    const vida = barra('vida rival');
+  function deOutro(c) {
+    const vida = barra(amigo(c.dono) ? 'vida' : 'vida rival');
     const texto = el('small');
     vivo = (p) => { vida.medir(p.vida); escrever(texto, v().visivel[p.i] ? `Vida ${Math.round(p.vida * 100)}%` : 'Última notícia'); };
     const nome = c.tipo === 'nexo' ? `Nexus de ${jogadores[c.dono - 1].nome}` : CONSTRUCOES[c.tipo].nome;
-    return [linha(miniatura(c.tipo, CORES[c.dono - 1], 44), nome, c.tipo === 'nexo' ? 'O rival só sai do jogo quando o último nexus dele cai.' : `De ${jogadores[c.dono - 1].nome}.`, botao('coral', () => ao.atacar(c.i), icone('atacar', 24), 'Atacar')), el('div', { class: 'medida' }, vida, texto)];
+    if (amigo(c.dono)) return [linha(miniatura(c.tipo, jogadores[c.dono - 1].cor, 44), nome, c.tipo === 'nexo' ? 'É do seu time. Perto dele você se cura.' : `De ${jogadores[c.dono - 1].nome}, do seu time.`), el('div', { class: 'medida' }, vida, texto)];
+    return [linha(miniatura(c.tipo, jogadores[c.dono - 1].cor, 44), nome, c.tipo === 'nexo' ? 'O rival só sai do jogo quando o último nexus dele cai.' : `De ${jogadores[c.dono - 1].nome}.`, botao('coral', () => ao.atacar(c.i), icone('atacar', 24), 'Atacar')), el('div', { class: 'medida' }, vida, texto)];
   }
   function meuNexo() {
     const vida = barra('vida');
@@ -163,16 +165,16 @@ export function criarFolha(raiz, { som, ler, guardar, sessao, partida, visor, li
     vivo = () => {
       const b = v().bandeiras.get(n);
       const d = b?.dono ?? 0;
-      const tomando = b?.tomando === eu;
-      const guarda = v().t <= REGRAS.horaFinal && d && d !== eu && [...v().predios.values()].some((p) => p.tipo === 'nexo' && p.dono === d && p.pronto === 1 && mapa.regiao[p.i] === mapa.regiao[i]);
-      const resta = d && d !== eu ? (b.posse * BANDEIRA.inimiga) + BANDEIRA.neutra : (1 - (tomando ? b.posse : 0)) * BANDEIRA.neutra;
-      f.style.setProperty('--dono', d ? CORES[d - 1] : '#ffffff');
-      posse.style.setProperty('--cor', CORES[(d || b?.tomando || eu) - 1]);
+      const tomando = amigo(b?.tomando ?? 0);
+      const guarda = v().t <= REGRAS.horaFinal && d && !amigo(d) && [...v().predios.values()].some((p) => p.tipo === 'nexo' && mesmoTime(jogadores, p.dono, d) && p.pronto === 1 && mapa.regiao[p.i] === mapa.regiao[i]);
+      const resta = d && !amigo(d) ? (b.posse * BANDEIRA.inimiga) + BANDEIRA.neutra : (1 - (tomando ? b.posse : 0)) * BANDEIRA.neutra;
+      f.style.setProperty('--dono', d ? jogadores[d - 1].cor : '#ffffff');
+      posse.style.setProperty('--cor', jogadores[(d || b?.tomando || eu) - 1].cor);
       posse.medir(b?.posse ?? 0);
       posse.classList.toggle('disputa', !!b?.disputa);
       escrever(nome, d === eu ? 'Bandeira sua' : d ? `Bandeira de ${jogadores[d - 1].nome}` : 'Bandeira livre');
-      escrever(frase, guarda ? 'Tem um nexus aqui. Derrube o nexus primeiro.' : d === eu ? 'Se ela cair, o que você fez aqui desaba.' : 'Fique no círculo para tomar. Com tropa junto é mais rápido.');
-      escrever(texto, b?.disputa ? 'Em disputa!' : d === eu ? `${Math.round(b.posse * 100)}% firme` : `${Math.ceil(resta)} s no círculo`);
+      escrever(frase, guarda ? 'Tem um nexus aqui. Derrube o nexus primeiro.' : d === eu ? 'Se ela cair, o que você fez aqui desaba.' : amigo(d) ? 'É do seu time. Fique por perto para segurar.' : 'Fique no círculo para tomar. Com tropa junto é mais rápido.');
+      escrever(texto, b?.disputa ? 'Em disputa!' : amigo(d) ? `${Math.round(b.posse * 100)}% firme` : `${Math.ceil(resta)} s no círculo`);
     };
     return [f, el('div', { class: 'medida' }, posse, texto)];
   }
@@ -182,7 +184,7 @@ export function criarFolha(raiz, { som, ler, guardar, sessao, partida, visor, li
     vivo = null;
     someEm = 0;
     if (!c) return partida.tipoTile(i) === 'mastro' ? folhaBandeira(i) : folhaVazia(i);
-    if (c.dono !== eu) return deRival(c);
+    if (c.dono !== eu) return deOutro(c);
     if (c.tipo === 'nexo' && c.pronto === 1 && !c.ruindo) return meuNexo();
     if (c.ruindo) return caindo(c);
     return c.pronto < 1 ? emObra(c) : minha(c);

@@ -31,7 +31,7 @@ function voar(mundo, h, m) {
 // chama `fn` uma vez para cada rival móvel dentro da faixa que sai do herói
 function naFaixa(mundo, h, m, ficha, fn) {
   const pegos = new Set();
-  for (let d = 0.6; d <= ficha.alcance; d += 1.2) moveisPerto(mundo, h.x + Math.cos(m.rumo) * d, h.z + Math.sin(m.rumo) * d, ficha.largura, (e) => { if (e.dono !== h.dono) pegos.add(e); });
+  for (let d = 0.6; d <= ficha.alcance; d += 1.2) moveisPerto(mundo, h.x + Math.cos(m.rumo) * d, h.z + Math.sin(m.rumo) * d, ficha.largura, (e) => { if (!mundo.aliados(e.dono, h.dono)) pegos.add(e); });
   pegos.forEach(fn);
 }
 
@@ -44,7 +44,7 @@ const FAZER = {
     for (let andou = 0; andou < ficha.alcance; andou += 1) {
       empurrar(mundo, h, m.rumo, 1);
       moveisPerto(mundo, h.x, h.z, ficha.largura, (e) => {
-        if (e.dono === h.dono) return;
+        if (mundo.aliados(e.dono, h.dono)) return;
         if (!feridos.has(e)) { feridos.add(e); ferir(mundo, e, 42 * f, h, { lento: 1.5 }); }
         if (e.vida > 0) empurrar(mundo, e, m.rumo, 1); // leva junto quem pegou
       });
@@ -54,7 +54,7 @@ const FAZER = {
     ferirArea(mundo, h.x, h.z, 2.2, 14 * f, h, { predio: 0 });
     soltar(h, mundo.mapa, mundo.solidos);
   },
-  escudo(mundo, h, f, m, ficha) { moveisPerto(mundo, h.x, h.z, ficha.raio, (e) => { if (e.dono === h.dono) { e.escudo = 5 * ficha.dura; e.furia = Math.max(e.furia, e.escudo); } }); h.escudo = 5 * ficha.dura; h.furia = Math.max(h.furia, h.escudo); },
+  escudo(mundo, h, f, m, ficha) { moveisPerto(mundo, h.x, h.z, ficha.raio, (e) => { if (mundo.aliados(e.dono, h.dono)) { e.escudo = 5 * ficha.dura; e.furia = Math.max(e.furia, e.escudo); } }); h.escudo = 5 * ficha.dura; h.furia = Math.max(h.furia, h.escudo); },
   // ---- Faísca
   chuva(mundo, h, f, m, ficha) { criarZona(mundo, { tipo: 'chuva', dono: h.dono, x: m.x, z: m.z, raio: ficha.raio, resta: 3, cada: 0.5, dano: 13 * f, lento: 0.8 }); },
   rolar(mundo, h, f, m, ficha) {

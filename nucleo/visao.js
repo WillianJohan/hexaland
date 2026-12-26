@@ -20,19 +20,22 @@ export function criarVisao(grade) {
   return { visivel: new Uint8Array(grade.total), explorado: new Uint8Array(grade.total), predios: new Map(), bandeiras: new Map(), coisas: new Map(), versao: 0 };
 }
 
+// o time enxerga junto; quem saiu do jogo vê tudo, a não ser que o time ainda esteja jogando
 export function atualizarVisao(mundo, j) {
   const { grade, niveis, regiao } = mundo.mapa;
   const v = j.visao;
-  if (j.fora) { v.visivel.fill(1); v.explorado.fill(1); } else {
+  const time = mundo.jogadores.filter((o) => mundo.aliados(o.id, j.id));
+  const nosso = (id) => mundo.aliados(id, j.id);
+  if (time.every((o) => o.fora)) { v.visivel.fill(1); v.explorado.fill(1); } else {
     v.visivel.fill(0);
     const ver = (i, n) => { if (i >= 0) grade.emVolta(i, n, (k) => { v.visivel[k] = 1; }); };
-    if (!j.h.morto) ver(grade.em(j.h.x, j.h.z), REGRAS.visaoHeroiTiles + niveis[grade.em(j.h.x, j.h.z)]);
+    for (const { h } of time) if (!h.morto) ver(grade.em(h.x, h.z), REGRAS.visaoHeroiTiles + niveis[grade.em(h.x, h.z)]);
     const vistos = new Set(); // muita tropa junta vê a mesma coisa
-    for (const u of mundo.tropas) if (u.dono === j.id) vistos.add(grade.em(u.x, u.z));
+    for (const u of mundo.tropas) if (nosso(u.dono)) vistos.add(grade.em(u.x, u.z));
     for (const i of vistos) ver(i, VISAO_TROPA);
-    for (const c of mundo.predios) if (c.dono === j.id) ver(c.i, visaoDoPredio(c) + niveis[c.i]);
+    for (const c of mundo.predios) if (nosso(c.dono)) ver(c.i, visaoDoPredio(c) + niveis[c.i]);
     for (const i of grade.validos) {
-      if (regiao[i] >= 0 && mundo.donos[regiao[i]] === j.id) v.visivel[i] = 1;
+      if (regiao[i] >= 0 && nosso(mundo.donos[regiao[i]])) v.visivel[i] = 1;
       if (v.visivel[i]) v.explorado[i] = 1;
     }
   }
