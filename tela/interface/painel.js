@@ -1,8 +1,9 @@
 // O painel da partida: topo, avisos, habilidades, folha do tile, comando das tropas, espera de quem morreu e quem assiste.
 import { BIT } from '../../nucleo/vista.js';
-import { CORES, ORDEM_CONSTRUCOES, RECURSOS, REGRAS, TAMANHOS, TROPAS, heroiPorId } from '../../nucleo/dados.js';
+import { CORES, LINHAS, ORDEM_CONSTRUCOES, RECURSOS, REGRAS, TAMANHOS, TROPAS, heroiPorId } from '../../nucleo/dados.js';
 import { criarComando } from './comando.js';
 import { botao, el, emDoisPassos, escrever, redondo, relogio } from './comum.js';
+import { criarEvolucao, criarLinhas } from './evolucao.js';
 import { criarFaixa } from './faixa.js';
 import { criarFolha } from './folha.js';
 import { criarHabilidades } from './habilidades.js';
@@ -10,7 +11,7 @@ import { icone } from './icones.js';
 import { criarMinimapa } from './minimapa.js';
 import { aquecer, miniatura } from './miniaturas.js';
 
-const NAO = { recursos: 'Faltam recursos', ocupado: 'Já tem coisa aí', terreno: 'Esse terreno não é seu', chao: 'Isso não vai nesse chão', invalido: 'Aí não dá' };
+const NAO = { final: 'Na hora final não dá mais para erguer nexus', nivel: 'Seu herói precisa de mais nível', nexo: 'Esta área já tem um nexus', recursos: 'Faltam recursos', ocupado: 'Já tem coisa aí', terreno: 'Esse terreno não é seu', chao: 'Isso não vai nesse chão', invalido: 'Aí não dá' };
 const ESPIA = 2; // segundos olhando o lugar do aviso
 const SUBINDO = 14; // números no ar ao mesmo tempo
 
@@ -20,7 +21,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
   const ficha = heroiPorId(jogadores[eu - 1].heroi);
   const cor = CORES[eu - 1];
   const v = () => partida.vista;
-  aquecer([...ORDEM_CONSTRUCOES, ...Object.keys(TROPAS), 'nexo'], cor);
+  aquecer([...ORDEM_CONSTRUCOES, ...Object.keys(TROPAS)], cor);
 
   // ---- peças fixas
   const vida = el('i'); const vidaTexto = el('span'); const xp = el('i'); const nivel = el('b', { class: 'nivel' });
@@ -31,6 +32,8 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
   const noFaixa = el('div', { class: 'faixa', hidden: true, 'aria-live': 'polite' });
   const noHabs = el('div', { class: 'habs' });
   const noFolha = el('section', { class: 'folha', hidden: true });
+  const noEvolucao = el('section', { class: 'evolucao', hidden: true });
+  const bEvoluir = el('button', { type: 'button', class: 'acao evoluir', onclick: () => P.evoluir() }, icone('evoluir', 30), el('small', {}, 'Evoluir'), el('kbd', {}, 'V'), el('i', { class: 'enche' }));
   const noComando = el('section', { class: 'comando', hidden: true });
   const acao = (id, nome, tecla, fn) => el('button', { type: 'button', class: 'acao', onclick: fn }, icone(id, 30), el('small', {}, nome), el('kbd', {}, tecla));
   const bConstruir = acao('construir', 'Construir', 'B', () => ao.construirAqui());
@@ -43,16 +46,18 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     el('div', { class: 'quem-sou' }, el('span', { class: 'retrato', style: { '--cor': cor } }, miniatura(ficha.id, cor, 46)), nivel, el('div', { class: 'barra vida' }, vida, vidaTexto), el('div', { class: 'barra xp' }, xp)),
     el('div', { class: 'recursos' }, Object.entries(RECURSOS).map(([r, f]) => pilula(r, f.nome)), pilula('tropas', 'Tropas')),
     tempo, redondo('pausa', 'Pausa', () => ao.pausa(), 'pausa'), mini, noFaixa, morto,
-    el('div', { class: 'acoes-esq' }, bConstruir, acao('atacar', 'Tropas', 'T', () => P.comandar())),
-    noHabs, noFolha, noComando, plateia, direcional);
+    el('div', { class: 'acoes-esq' }, bConstruir, acao('atacar', 'Tropas', 'T', () => P.comandar()), bEvoluir),
+    noHabs, noFolha, noEvolucao, noComando, plateia, direcional);
   raiz.className = 'jogando';
 
   const faixa = criarFaixa(noFaixa, { ver: (x, z) => P.espiar(x, z) });
   const habs = criarHabilidades(noHabs, { fichas: ficha.habilidades, som, ler, guardar, partida, lancar: (n, mira) => ao.habilidade(n, mira) });
   const minimapa = criarMinimapa(mini, mapa, (x, z) => { if (v().eu.fora) { seguindo = 0; } else if (!comandando()) P.comandar(); visor.irPara(x, z); comando.ficar(); });
-  const folha = criarFolha(noFolha, { som, ler, guardar, sessao, partida, visor, ao: {
+  const linhaEvolucao = criarLinhas({ partida, cor, ficha, som, evoluir: ao.evoluir });
+  const evolucao = criarEvolucao(noEvolucao, { partida, eu, linha: linhaEvolucao, ao: { fechar: () => P.fecharEvolucao(), tocou: () => som.aviso('toque') } });
+  const folha = criarFolha(noFolha, { som, ler, guardar, sessao, partida, visor, linhaEvolucao, ao: {
     construir(tipo, i) { obra = { tipo, i }; ao.construir(tipo, i); P.escolher(-1); },
-    melhorar: ao.melhorar,
+    evoluir: (aba) => P.evoluir(aba),
     demolir(id) { ao.demolir(id); P.escolher(-1); },
     atacar(i) { const q = comando.quarteis(); if (!q.length) { som.aviso('nao'); avisar('Faça um quartel para ter tropas', { icone: 'tropas' }); return; } ao.ordem(q.map((c) => c.id), 'atacar', i); P.escolher(-1); },
     comandar: (ids, modo) => P.comandar(ids, modo),
@@ -121,6 +126,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     ['serraria', 'construir', 'Toque numa árvore sua e faça uma serraria', fazer(['arvore'], 'serraria')],
     ['horta', 'c', 'Faça uma horta na terra: tropa precisa comer', fazer(['terra', 'grama'], 'horta')],
     ['quartel', 'tropas', 'Faça um quartel para treinar soldados', fazer(['grama', 'terra'], 'quartel')],
+    ['evoluir', 'evoluir', 'Evolua um tipo de construção: vale para todas dele', () => P.evoluir()],
     ['bandeira', 'bandeira', 'Vá até uma bandeira e fique no círculo', bandeiraPerto],
     ['ataque', 'atacar', 'Abra Tropas e mande atacar o rival', () => P.comandar()],
   ];
@@ -131,6 +137,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     const feito = new Set();
     for (const c of v().predios.values()) if (c.dono === eu) { feito.add(c.tipo); if (c.modo === 'atacar') feito.add('ataque'); }
     for (const b of v().bandeiras.values()) if (b.dono === eu) feito.add('bandeira');
+    if (v().eu.anda.length || /[1-9]/.test(v().eu.evo)) feito.add('evoluir');
     const k = PASSOS.findIndex(([id]) => !feito.has(id));
     if (k < 0) { formar(); avisar('Agora é com você! Derrube o nexus rival', { icone: 'nexo', tom: 'ouro', nivel: 3, dura: 4 }); return; }
     const [id, ic, texto, tocar] = PASSOS[k];
@@ -145,7 +152,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     if (comando.quarteis().length) avisar(comando.modo === 'atacar' ? 'Toque onde atacar' : 'Toque onde defender', { chave: 'comando', icone: comando.modo, nivel: 2.5, dura: 9999 });
   }
   function assistir() {
-    P.sairDoComando(); P.escolher(-1);
+    P.sairDoComando(); P.escolher(-1); P.fecharEvolucao();
     raiz.classList.add('assistindo');
     visor.modoLivre(true); visor.aproximar(0.62);
     const vivos = () => jogadores.map((_, k) => k + 1).filter((id) => id !== eu && !v().fora.includes(id));
@@ -174,14 +181,17 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     tesouro(e) { if (e.dono === eu) { som.aviso('tesouro'); avisar('Tesouro seu! Força por 10 segundos', { icone: 'tesouro', tom: 'ouro', nivel: 3, dura: 3 }); } else avisar(`${nomeDe(e.dono)} pegou o tesouro`, { icone: 'tesouro', nivel: 5, dura: 2 }); },
     tomou(e) { if (e.dono === eu) { som.aviso('tomou'); avisar('Bandeira sua! O terreno em volta também', { icone: 'bandeira', tom: 'ouro' }); } else avisar(`${nomeDe(e.dono)} tomou uma bandeira`, { icone: 'bandeira', nivel: 5, dura: 2 }); },
     perdeu(e) { if (e.dono !== eu) return; som.aviso('perdeu'); minimapa.alertar(e.x, e.z); avisar('Você perdeu uma bandeira!', { icone: 'bandeira', tom: 'perigo', nivel: 2, dura: 5, onde: onde(e) }); },
-    alarme() { const i = mapa.bases[eu - 1]; som.aviso('alarme'); minimapa.alertar(grade.X[i], grade.Z[i]); avisar('Seu nexus está sendo atacado!', { chave: 'alarme', icone: 'nexo', tom: 'perigo', nivel: 1, dura: 4, onde: { x: grade.X[i], z: grade.Z[i] } }); },
-    eliminado(e) { if (e.dono === eu) avisar('Seu nexus caiu. Agora você assiste', { icone: 'caveira', tom: 'perigo', nivel: 1, dura: 5 }); else avisar(`${nomeDe(e.dono)} está fora do jogo`, { icone: 'caveira', tom: 'ouro', nivel: 3, dura: 4 }); },
-    nivel(e) { if (e.dono === eu) { som.aviso('nivel'); avisar(`Nível ${e.n}! Mais vida e mais dano`, { icone: 'producao', tom: 'ouro' }); } },
+    alarme(e) { som.aviso('alarme'); minimapa.alertar(e.x, e.z); avisar('Seu nexus está sendo atacado!', { chave: 'alarme', icone: 'nexo', tom: 'perigo', nivel: 1, dura: 4, onde: onde(e) }); },
+    nexoCaiu(e) { if (e.dono === eu) { som.aviso('perdeu'); minimapa.alertar(e.x, e.z); avisar(`Um nexus seu caiu! ${e.restam > 1 ? `Restam ${e.restam}` : 'Resta só 1'}`, { icone: 'nexo', tom: 'perigo', nivel: 1, dura: 5, onde: onde(e) }); } else avisar(`${nomeDe(e.dono)} perdeu um nexus`, { icone: 'nexo', tom: 'ouro', nivel: 3, dura: 4 }); },
+    evoluindo() { som.aviso('obra'); },
+    evoluiu(e) { const l = LINHAS[e.linha]; som.aviso('melhorou'); avisar(`${l.grupo === 'heroi' ? ficha.habilidades[l.hab].nome : l.nome} no nível ${e.n + (l.grupo === 'heroi' ? 1 : 0)}!`, { chave: 'evoluiu', icone: 'evoluir', tom: 'ouro', nivel: 4, dura: 2.6 }); },
+    pontos(e) { const h = partida.heroi(); if (h?.visto && e.n >= 15) subir(h.x, (h.y ?? 0) + h.f.altura + 0.9, h.z, 'pontos', `+${Math.round(e.n)} pts`); piscar(nivel, 'ganha'); },
+    eliminado(e) { if (e.dono === eu) avisar('Seu último nexus caiu. Agora você assiste', { icone: 'caveira', tom: 'perigo', nivel: 1, dura: 5 }); else avisar(`${nomeDe(e.dono)} está fora do jogo`, { icone: 'caveira', tom: 'ouro', nivel: 3, dura: 4 }); },
+    nivel(e) { if (e.dono === eu) { som.aviso('nivel'); avisar(e.n <= 6 && e.n % 2 === 0 ? `Nível ${e.n}! Já dá para evoluir as habilidades` : `Nível ${e.n}! Mais vida e mais dano`, { icone: 'producao', tom: 'ouro' }); } },
     morte(e) { if (e.c === 'h' && e.dono === eu) som.aviso('morri'); },
     renasceu(e) { if (e.dono === eu) som.aviso('renasci'); },
     obra(e) { if (e.dono === eu) som.aviso('obra'); },
     pronto(e) { if (e.dono === eu) som.aviso('pronto'); },
-    melhorou(e) { if (e.dono === eu) som.aviso('melhorou'); },
   };
 
   function vigiarObra() {
@@ -200,7 +210,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
   let hora = 0;
   function vigiarHora(t) {
     if (t >= REGRAS.horaFinal - 30 && hora < 1) { hora = 1; if (t < REGRAS.horaFinal) avisar('Falta meio minuto para a hora final', { icone: 'relogio', tom: 'ouro', nivel: 3, dura: 4 }); }
-    if (t >= REGRAS.horaFinal && hora < 2) { hora = 2; tempo.classList.add('final'); avisar('Hora final! Construção cai cada vez mais fácil', { icone: 'relogio', tom: 'ouro', nivel: 3, dura: 5 }); }
+    if (t >= REGRAS.horaFinal && hora < 2) { hora = 2; tempo.classList.add('final'); avisar('Hora final! Nexus se gasta: quem tem mais bandeiras aguenta mais', { icone: 'relogio', tom: 'ouro', nivel: 3, dura: 5 }); }
   }
 
   let ultima = 0;
@@ -208,6 +218,16 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     avisar,
     get comando() { return comandando(); },
     get tile() { return folha.tile; },
+    get evoluindo() { return evolucao.aberta; },
+    evoluir(aba) {
+      if (v().eu.fora) return;
+      P.escolher(-1); P.sairDoComando();
+      habs.soltarTudo();
+      evolucao.abrir(aba);
+      raiz.classList.add('evoluindo');
+      som.aviso('abrir');
+    },
+    fecharEvolucao() { if (!evolucao.aberta) return; evolucao.fechar(); raiz.classList.remove('evoluindo'); som.aviso('fechar'); },
     get assistindo() { return !!v()?.eu.fora; },
     usar: (n) => habs.usar(n),
     espiar(x, z) {
@@ -219,6 +239,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
       espiando = ESPIA;
     },
     escolher(i, tipo) {
+      if (i >= 0) P.fecharEvolucao();
       if (i < 0 && folha.tile < 0) return;
       espiando = 0;
       folha.abrir(i, tipo);
@@ -227,6 +248,7 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
     },
     comandar(ids, modo) {
       P.escolher(-1);
+      P.fecharEvolucao();
       habs.soltarTudo();
       comando.abrir(ids, modo);
       raiz.classList.add('comandando');
@@ -273,6 +295,11 @@ export function criarPainel(raiz, { som, ler, guardar, sessao, partida, visor, a
       if (!m.fora) { vigiarObra(); vigiarBandeiras(); pintarMeta(); }
       vigiarHora(t);
       folha.atualizar(passou);
+      evolucao.atualizar();
+      const andando = Math.max(-1, ...m.anda.map(([, k]) => k));
+      bEvoluir.classList.toggle('anda', andando >= 0);
+      bEvoluir.lastChild.style.transform = `scaleX(${Math.max(0, andando)})`;
+      bEvoluir.classList.toggle('tem', evolucao.prontas() > 0);
       comando.atualizar(passou);
       faixa.passar(passou);
       minimapa.pintar(partida, eu, visor.foco, agora);

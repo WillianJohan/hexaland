@@ -165,7 +165,7 @@ const acoes = {
     painel.sairDoComando();
     painel.escolher(melhor, tipo);
   },
-  melhorar: (id, trilha) => mandar({ c: 'melhorar', id, trilha }),
+  evoluir: (linha) => mandar({ c: 'evoluir', linha }),
   demolir: (id) => mandar({ c: 'demolir', id }),
   desistir: () => irParaInicio(),
   pausa() {
@@ -193,14 +193,15 @@ const controles = criarControles(canvas, {
   },
   tecla(codigo) {
     if (!jogando()) return codigo === 'Escape' && telas.voltar();
-    if (codigo === 'Escape' && !painel.comando && painel.tile < 0) { acoes.pausa(); return true; }
+    if (codigo === 'Escape' && !painel.comando && !painel.evoluindo && painel.tile < 0) { acoes.pausa(); return true; }
     if (painel.assistindo) return false;
     const n = ['Digit1', 'Digit2', 'Digit3'].indexOf(codigo);
     const m = ['KeyQ', 'KeyE', 'KeyR'].indexOf(codigo);
     if (n >= 0 || m >= 0) { painel.usar(Math.max(n, m)); return true; }
     if (codigo === 'KeyT') { if (painel.comando) painel.sairDoComando(); else painel.comandar(); return true; }
+    if (codigo === 'KeyV') { if (painel.evoluindo) painel.fecharEvolucao(); else painel.evoluir(); return true; }
     if (codigo === 'KeyB') { acoes.construirAqui(); return true; }
-    if (codigo === 'Escape') { if (painel.comando) painel.sairDoComando(); else painel.escolher(-1); return true; }
+    if (codigo === 'Escape') { if (painel.evoluindo) painel.fecharEvolucao(); else if (painel.comando) painel.sairDoComando(); else painel.escolher(-1); return true; }
     return false;
   },
 });
@@ -231,14 +232,14 @@ function quadro(agora) {
     const h = partida.heroi();
     const { morto } = partida.vista.eu;
     if (h?.visto) visor.seguir(h.x, h.z, h.y);
-    else if (morto > 0 && morto < 1.2) { const b = sessao?.mapa.bases[sessao.eu - 1]; if (b !== undefined) visor.seguir(sessao.mapa.grade.X[b], sessao.mapa.grade.Z[b]); } // já espera em casa
+    else if (morto > 0 && morto < 1.2) { const b = partida.vista.eu.volta; if (b >= 0) visor.seguir(sessao.mapa.grade.X[b], sessao.mapa.grade.Z[b]); } // já espera em casa
     visor.atualizar(dt, t);
     palco.iluminar(visor.foco.x, visor.foco.z, visor.livre ? 60 : 34);
     som.ouvir(visor.foco.x, visor.foco.z);
     painel.direcional(controles.direcional());
     painel.quadro(agora / 1000);
-    const nexo = partida.vista.predios.get(sessao?.mapa.bases[sessao.eu - 1]);
-    som.perigo(!!nexo && nexo.vida < 0.45);
+    const nexos = [...partida.vista.predios.values()].filter((c) => c.tipo === 'nexo' && c.dono === sessao?.eu && c.pronto === 1);
+    som.perigo(nexos.length === 1 && nexos[0].vida < 0.45);
   } else { vitrine.atualizar(dt, t); palco.iluminar(0, 0, 14); }
   if (!cortina.ativa) palco.medir(cru); // antes de desenhar: mudar a nitidez limpa o quadro
   palco.desenhar();
@@ -253,4 +254,4 @@ const convite = new URLSearchParams(location.search).get('sala')?.toUpperCase().
 telas.entrada({ codigo: convite?.length === 5 ? convite : '' });
 requestAnimationFrame(quadro);
 // janela para os testes de tela
-globalThis.hexaland = { get sessao() { return sessao; }, get partida() { return partida; }, palco, som, visor };
+globalThis.hexaland = { get sessao() { return sessao; }, get partida() { return partida; }, get painel() { return painel; }, palco, som, visor };

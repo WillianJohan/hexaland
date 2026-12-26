@@ -2,7 +2,7 @@
 // construção e bandeira. Quem não vê não recebe: a vista de cada jogador sai daqui.
 import { CONSTRUCOES, NEXO, REGRAS, VISAO_TROPA, alcanceTorre } from './dados.js';
 
-const visaoDoPredio = (c) => (c.tipo === 'nexo' ? NEXO.visaoTiles : c.pronto < 1 ? 1 : CONSTRUCOES[c.tipo].familia === 'torre' ? alcanceTorre(c.tipo, c.nv) + 1 : REGRAS.visaoPredioTiles);
+const visaoDoPredio = (c) => (c.pronto < 1 ? 1 : c.tipo === 'nexo' ? NEXO.visaoTiles : CONSTRUCOES[c.tipo].familia === 'torre' ? alcanceTorre(c.tipo, c.nv) + 1 : REGRAS.visaoPredioTiles);
 
 const cent = (v) => Math.round(v * 100) / 100;
 // linha de construção: o formato que a tela lê e que viaja na rede

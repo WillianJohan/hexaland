@@ -1,4 +1,5 @@
 // Retratos dos modelos 3D para os menus: cada um é desenhado uma vez, numa tela escondida, e copiado para onde precisar.
+import { HEROIS as FICHAS } from '../../nucleo/dados.js';
 import { Lote, THREE } from '../cena/base.js';
 import { CENARIO_3D } from '../cena/modelos-cenario.js';
 import { criarFigura } from '../cena/modelos-herois.js';
@@ -19,7 +20,7 @@ function abrir() {
   cena.add(sol);
   return { renderizador, cena, camera: new THREE.PerspectiveCamera(24, 1, 0.5, 60) };
 }
-const HEROIS = ['espada', 'arco', 'mago', 'bomba'];
+const HEROIS = FICHAS.map((h) => h.id);
 const lote = (cena, geo, x, y, z, o) => { const l = new Lote(cena, geo, 1, { time: true, tracar: 0.05, borda: 0.35, sombra: false }); l.comecar(); l.por(x, y, z, o); l.fim(); };
 
 function posar(grupo, tipo, cor, corpo) {
@@ -29,7 +30,7 @@ function posar(grupo, tipo, cor, corpo) {
     f.raiz.rotation.y = -1.15;
     f.animar(0.016, 0.4, 0);
     grupo.add(f.raiz);
-    return corpo ? null : { alvo: [0.05, f.altura * (tipo === 'bomba' ? 0.72 : 0.76), 0], longe: tipo === 'arco' ? 4.6 : 5.4 };
+    return corpo ? null : { alvo: [0.05, f.altura * (tipo === 'bomba' ? 0.63 : 0.76), 0], longe: { forja: 5.6, bomba: 4.9 }[tipo] ?? 4.5 };
   }
   if (TROPAS_3D[tipo]) lote(grupo, TROPAS_3D[tipo](), 0, 0, 0, { rumo: 1.0, tinta: cor });
   else if (PREDIOS_3D[tipo]) {

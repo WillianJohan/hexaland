@@ -80,9 +80,14 @@ const FRAG_NEVOA = `
   gl_FragColor.rgb = mix(vec3(cinza) * vec3(0.5, 0.54, 0.66) + 0.03, gl_FragColor.rgb, visto.g);
   gl_FragColor.rgb = mix(nevoaCor, gl_FragColor.rgb, smoothstep(0.0, 0.7, visto.r));`;
 
-function preparar(material, { comNevoa, time, espessura = 0, borda = 0 }) {
+function preparar(material, { comNevoa, time, espessura = 0, recuo = 0, borda = 0 }) {
   material.onBeforeCompile = (s) => {
     if (espessura) s.vertexShader = s.vertexShader.replace('#include <begin_vertex>', `vec3 transformed = position + normalize(normal) * ${espessura.toFixed(3)};`);
+    // o contorno fica um pouco atrás na profundidade, no mesmo lugar da tela: sobra a silhueta, e o de uma peça não risca
+    // a peça vizinha
+    if (recuo) s.vertexShader = s.vertexShader.replace('#include <project_vertex>', `#include <project_vertex>
+      vec4 atras = projectionMatrix * vec4(mvPosition.xyz * (1.0 - ${recuo.toFixed(3)} / mvPosition.z), 1.0);
+      gl_Position.z = atras.z / atras.w * gl_Position.w;`);
     if (time) {
       s.vertexShader = s.vertexShader
         .replace('#include <common>', '#include <common>\nattribute vec4 brilho;\nvarying vec4 vBrilho;')
@@ -104,11 +109,11 @@ function preparar(material, { comNevoa, time, espessura = 0, borda = 0 }) {
         .replace('#include <opaque_fragment>', `#include <opaque_fragment>${FRAG_NEVOA}`);
     }
   };
-  material.customProgramCacheKey = () => `${comNevoa ? 'n' : ''}${time ? 't' : ''}${espessura}b${borda}`;
+  material.customProgramCacheKey = () => `${comNevoa ? 'n' : ''}${time ? 't' : ''}${espessura}r${recuo}b${borda}`;
   return material;
 }
 export const toon = ({ comNevoa = false, time = false, borda = 0, ...resto } = {}) => preparar(new THREE.MeshToonMaterial({ gradientMap: tons, vertexColors: true, ...resto }), { comNevoa, time, borda });
-const traco = (espessura, comNevoa) => preparar(new THREE.MeshBasicMaterial({ color: TINTA, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 }), { comNevoa, espessura });
+const traco = (espessura, comNevoa, recuo = 0.1) => preparar(new THREE.MeshBasicMaterial({ color: TINTA, side: THREE.BackSide, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 2 }), { comNevoa, espessura, recuo });
 
 function casca(geometria) {
   const lisa = geometria.clone();
@@ -119,7 +124,7 @@ function casca(geometria) {
 }
 const tracos = new Map();
 export function contorno(geometria, espessura = 0.05) {
-  if (!tracos.has(espessura)) tracos.set(espessura, traco(espessura, false));
+  if (!tracos.has(espessura)) tracos.set(espessura, traco(espessura, false, 0.24));
   return new THREE.Mesh(casca(geometria), tracos.get(espessura));
 }
 

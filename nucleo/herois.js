@@ -1,6 +1,6 @@
 // O herói: anda, bate sozinho em quem chega perto, corta árvore à mão, vai até a obra, morre e renasce.
 import { atirar, avisar, dist, ferir, ferirArea, coisaPerto, doAlto, inimigoPerto, predioPerto } from './combate.js';
-import { REGRAS, heroiPorId } from './dados.js';
+import { POR_NIVEL, REGRAS, heroiPorId } from './dados.js';
 import { construir } from './construcoes.js';
 import { ARVORE, PEDRA } from './mapa.js';
 import { deslocar, soltar } from './movimento.js';
@@ -11,7 +11,7 @@ export function criarHeroi(mundo, jogador, nexo) {
   const h = {
     id: mundo.novoId(), classe: 'h', tipo: f.id, dono: jogador.id, x: nexo.x, z: nexo.z, rumo: Math.atan2(-nexo.z, -nexo.x), raio: 0.6,
     vida: f.vida, vidaMax: f.vida, nivel: 1, xp: 0, forca: 1, recargas: [0, 0, 0], espera: 0, coleta: 0,
-    escudo: 0, gelo: 0, lento: 0, furia: 0, giro: 0, giroEm: 0, oculto: false, intocavel: 0, morto: 0, ferido: -99, golpe: -99, tarefa: null, andando: false,
+    escudo: 0, gelo: 0, preso: 0, lento: 0, furia: 0, giro: 0, giroEm: 0, oculto: false, intocavel: 0, morto: 0, ferido: -99, golpe: -99, tarefa: null, andando: false,
   };
   porEmCasa(mundo, h, nexo);
   return h;
@@ -27,6 +27,7 @@ export function ganharXp(mundo, dono, xp) {
   const j = mundo.jogador(dono);
   if (!j || j.fora) return;
   const { h } = j;
+  avisar(mundo, { e: 'pontos', para: dono, n: xp });
   h.xp += xp;
   while (h.nivel < REGRAS.nivelMax && h.xp >= REGRAS.xpNivel * h.nivel) {
     h.xp -= REGRAS.xpNivel * h.nivel;
@@ -34,12 +35,13 @@ export function ganharXp(mundo, dono, xp) {
     h.forca = 1 + REGRAS.porNivel * (h.nivel - 1);
     const antes = h.vidaMax;
     h.vidaMax = Math.round(heroiPorId(h.tipo).vida * h.forca);
-    if (!h.morto) h.vida += h.vidaMax - antes;
+    if (!h.morto && h.vida > 0) h.vida += h.vidaMax - antes;
     avisar(mundo, { e: 'nivel', id: h.id, dono, x: h.x, z: h.z, n: h.nivel });
   }
 }
 
-export const velocidadeDe = (h) => heroiPorId(h.tipo).velocidade * (h.lento > 0 ? 0.6 : 1) * (h.furia > 0 ? 1.15 : 1) * (h.gelo > 0 ? 0 : 1);
+const nexoMaisPerto = (mundo, h) => { let melhor = mundo.nexoDe(h.dono); for (const c of mundo.nexoEm) if (c && c.dono === h.dono && c.pronto === 1 && dist(c, h) < dist(melhor, h)) melhor = c; return melhor; };
+const velocidadeDe = (h, j) => heroiPorId(h.tipo).velocidade * (1 + POR_NIVEL.passo * j.evo.passo) * (h.lento > 0 ? 0.6 : 1) * (h.furia > 0 ? 1.15 : 1) * (h.gelo > 0 || h.preso > 0 ? 0 : 1);
 
 function bater(mundo, h, f) {
   const alvo = inimigoPerto(mundo, h.dono, h.x, h.z, f.alcance) ?? predioPerto(mundo, h.dono, h.x, h.z, f.alcance, true) ?? coisaPerto(mundo, h.dono, h.x, h.z, Math.min(f.alcance, 7));
@@ -51,7 +53,7 @@ function bater(mundo, h, f) {
   const dano = f.dano * h.forca * (f.tiro ? 1 : doAlto(mundo, h, alvo));
   if (f.tiro) atirar(mundo, h, alvo, f.tiro, dano, { area: f.area, predio: f.predio });
   else {
-    // a espada corta em arco: pega também quem está colado no alvo
+    // corpo a corpo bate em arco: pega também quem está colado no alvo
     ferir(mundo, alvo, dano, h, f);
     if (alvo.classe !== 'c') ferirArea(mundo, alvo.x, alvo.z, 1.2, dano * 0.4, h, { predio: 0 });
   }
@@ -97,26 +99,27 @@ export function passoHeroi(mundo, j, dt) {
   const { h } = j;
   const f = heroiPorId(h.tipo);
   for (let n = 0; n < 3; n++) h.recargas[n] = Math.max(0, h.recargas[n] - dt);
-  const nexo = mundo.nexoDe(j.id);
+  const nexo = nexoMaisPerto(mundo, h); // cura e renasce no mais próximo
   if (h.morto) {
+    j.volta = nexo.i;
     h.morto -= dt;
     if (h.morto <= 0) {
-      Object.assign(h, { morto: 0, vida: h.vidaMax, gelo: 0, lento: 0, escudo: 0, furia: 0, giro: 0, intocavel: 2, tarefa: null, ultimo: 0 });
+      Object.assign(h, { morto: 0, vida: h.vidaMax, gelo: 0, preso: 0, lento: 0, escudo: 0, furia: 0, giro: 0, intocavel: 2, tarefa: null, ultimo: 0 });
       porEmCasa(mundo, h, nexo);
       avisar(mundo, { e: 'renasceu', id: h.id, x: h.x, z: h.z, dono: j.id });
     }
     return;
   }
-  for (const c of ['escudo', 'gelo', 'lento', 'furia', 'giro', 'intocavel']) h[c] = Math.max(0, h[c] - dt);
+  for (const c of ['escudo', 'gelo', 'preso', 'lento', 'furia', 'giro', 'intocavel']) h[c] = Math.max(0, h[c] - dt);
   h.espera -= dt;
   let { x, z } = j.entrada;
   const forca = Math.hypot(x, z);
   if (forca > 0.15) h.tarefa = null; // mexeu no direcional: desiste da obra
   else { x = z = 0; if (h.tarefa) { const v = cumprirTarefa(mundo, h, j); if (v) ({ x, z } = v); } }
   const n = Math.hypot(x, z);
-  h.andando = n > 0 && h.gelo <= 0;
+  h.andando = n > 0 && h.gelo <= 0 && h.preso <= 0;
   if (h.andando) {
-    const k = velocidadeDe(h) * Math.min(1, n) / n;
+    const k = velocidadeDe(h, j) * Math.min(1, n) / n;
     h.rumo = Math.atan2(z, x);
     deslocar(h, x * k, z * k, dt, mundo.mapa, mundo.solidos);
   }
@@ -128,7 +131,7 @@ export function passoHeroi(mundo, j, dt) {
   if (h.giro > 0) {
     h.golpe = mundo.tempo;
     h.giroEm -= dt;
-    if (h.giroEm <= 0) { h.giroEm += 0.25; ferirArea(mundo, h.x, h.z, f.habilidades[0].raio, 12 * h.forca, h, { predio: 0.8 }); }
+    if (h.giroEm <= 0) { h.giroEm += 0.25; ferirArea(mundo, h.x, h.z, f.habilidades[0].raio, 12 * h.giroForca, h, { predio: 0.8 }); }
     return;
   }
   if (h.espera <= 0 && !bater(mundo, h, f)) {
@@ -143,5 +146,5 @@ export function matarHeroi(mundo, j) {
   h.tarefa = null;
   j.numeros.mortes++;
   avisar(mundo, { e: 'morte', c: 'h', tipo: h.tipo, x: h.x, z: h.z, dono: j.id, por: h.ultimo });
-  if (h.ultimo) { ganharXp(mundo, h.ultimo, 40); mundo.jogador(h.ultimo).numeros.herois++; }
+  if (h.ultimo) { ganharXp(mundo, h.ultimo, REGRAS.xp.heroi); mundo.jogador(h.ultimo).numeros.herois++; }
 }

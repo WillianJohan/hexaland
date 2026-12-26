@@ -1,17 +1,17 @@
 // O bot joga pelos mesmos comandos que uma pessoa. A única vantagem que tem é saber onde ficam as bases; a dificuldade
 // muda a rapidez com que pensa, a renda e o tamanho do exército que junta antes de atacar.
 import { comandar } from './comandos.js';
-import { dist, inimigoPerto, moveisPerto } from './combate.js';
+import { dist, inimigoPerto, moveisPerto, protegida } from './combate.js';
 import { impedimento } from './construcoes.js';
-import { BANDEIRA, CONSTRUCOES, NIVEL_TRILHA, TRILHAS, custoMelhoria, heroiPorId, podePagar } from './dados.js';
+import { BANDEIRA, CONSTRUCOES, LINHAS, ORDEM_LINHAS, REGRAS, custoLinha, heroiPorId, nivelPedido, podePagar } from './dados.js';
 import { NOME_TILE } from './mapa.js';
 import { seguir } from './rota.js';
 
 // a ordem em que levanta a base; o que não couber (sem árvore no terreno, por exemplo) é pulado
 const PLANOS = [
-  ['serraria', 'horta', 'serraria', 'pedreira', 'quartel', 'horta', 'torre', 'serraria', 'arqueria', 'pedreira', 'horta', 'quartel', 'canhao', 'oficina', 'horta', 'torre', 'curral', 'serraria', 'horta', 'arqueria', 'mirante', 'oficina', 'horta', 'curral'],
-  ['serraria', 'serraria', 'horta', 'quartel', 'pedreira', 'horta', 'quartel', 'pedreira', 'curral', 'horta', 'torre', 'serraria', 'oficina', 'horta', 'gelo', 'arqueria', 'curral', 'horta', 'canhao', 'oficina', 'horta', 'quartel'],
-  ['serraria', 'pedreira', 'horta', 'torre', 'serraria', 'arqueria', 'horta', 'pedreira', 'quartel', 'horta', 'canhao', 'arqueria', 'oficina', 'horta', 'serraria', 'gelo', 'curral', 'horta', 'mirante', 'arqueria', 'quartel', 'horta', 'oficina'],
+  ['serraria', 'horta', 'serraria', 'pedreira', 'quartel', 'horta', 'torre', 'serraria', 'arqueria', 'pedreira', 'horta', 'quartel', 'canhao', 'oficina', 'horta', 'torre', 'curral', 'nexo', 'serraria', 'horta', 'arqueria', 'mirante', 'oficina', 'horta', 'curral'],
+  ['serraria', 'serraria', 'horta', 'quartel', 'pedreira', 'horta', 'quartel', 'pedreira', 'curral', 'horta', 'torre', 'serraria', 'oficina', 'horta', 'gelo', 'arqueria', 'curral', 'horta', 'canhao', 'nexo', 'oficina', 'horta', 'quartel'],
+  ['serraria', 'pedreira', 'horta', 'torre', 'serraria', 'arqueria', 'horta', 'pedreira', 'quartel', 'horta', 'canhao', 'arqueria', 'oficina', 'horta', 'serraria', 'gelo', 'curral', 'horta', 'nexo', 'mirante', 'arqueria', 'quartel', 'horta', 'oficina'],
 ];
 
 // o bot decide o destino de vez em quando, mas contorna os obstáculos o tempo todo
@@ -26,9 +26,11 @@ function guiar(mundo, j, b) {
 
 function proximaObra(mundo, j, b) {
   const tenho = {};
-  for (const c of mundo.predios) if (c.dono === j.id) tenho[c.tipo] = (tenho[c.tipo] ?? 0) + 1;
+  for (const c of mundo.predios) if (c.dono === j.id && c !== mundo.nexoDe(j.id)) tenho[c.tipo] = (tenho[c.tipo] ?? 0) + 1;
   const quero = {};
+  const cabeNexo = mundo.tempo < REGRAS.horaFinal && mundo.donos.some((d, k) => d === j.id && !mundo.nexoEm[k]);
   for (const tipo of b.plano) {
+    if (tipo === 'nexo' && !cabeNexo) continue;
     quero[tipo] = (quero[tipo] ?? 0) + 1;
     if ((tenho[tipo] ?? 0) < quero[tipo] && b.semLugar[tipo] !== mundo.donos.join()) return tipo;
   }
@@ -43,7 +45,7 @@ function lugarPara(mundo, j, tipo) {
   let melhor = -1;
   let nota = -Infinity;
   mapa.area.forEach((area, k) => {
-    if (mundo.donos[k] !== j.id) return;
+    if (mundo.donos[k] !== j.id || (tipo === 'nexo' && mundo.nexoEm[k])) return;
     for (const i of area) {
       if (mundo.predioEm[i] || mundo.coisaEm[i] || !f.em.includes(NOME_TILE[mapa.tiles[i]])) continue;
       const p = { x: mapa.grade.X[i], z: mapa.grade.Z[i] };
@@ -77,13 +79,14 @@ function cuidarDaBase(mundo, j, b) {
       return;
     }
     // guardando para a próxima obra: só melhora o que sobra com folga
-    if (j.rec.m < 160 && j.rec.p < 160) return;
+    if (tipo === 'nexo' ? j.rec.m < 260 || j.rec.p < 260 : j.rec.m < 160 && j.rec.p < 160) return;
   }
-  const meus = mundo.predios.filter((c) => c.dono === j.id && c.pronto === 1 && TRILHAS[CONSTRUCOES[c.tipo]?.familia]);
-  const c = meus.length && mundo.sorte.de(meus);
-  if (!c) return;
-  const trilha = Math.floor(mundo.sorte() * TRILHAS[CONSTRUCOES[c.tipo].familia].length);
-  if (c.nv[trilha] < NIVEL_TRILHA && podePagar(j.rec, custoMelhoria(c.tipo, c.nv[trilha]))) comandar(mundo, j.id, { c: 'melhorar', id: c.id, trilha });
+  // evolui o que tem mais gente usando; nexus e herói entram no sorteio com peso menor
+  const peso = {};
+  for (const c of mundo.predios) if (c.dono === j.id && LINHAS[c.tipo]) peso[c.tipo] = (peso[c.tipo] ?? 0) + 1;
+  const pode = ORDEM_LINHAS.filter((id) => (peso[id] || LINHAS[id].grupo !== 'obras') && j.pesquisa[id] === undefined && j.evo[id] < LINHAS[id].max && j.h.nivel >= nivelPedido(id, j.evo[id]) && podePagar(j.rec, custoLinha(id, j.evo[id])));
+  const nota = (id) => (peso[id] ?? 1) / (1 + j.evo[id]) + mundo.sorte();
+  if (pode.length) comandar(mundo, j.id, { c: 'evoluir', linha: pode.map((id) => [nota(id), id]).sort((x, y) => y[0] - x[0])[0][1] });
 }
 
 function comandarTropas(mundo, j, b, perigo) {
@@ -107,7 +110,7 @@ function comandarTropas(mundo, j, b, perigo) {
       const rivais = mundo.bandeiras.filter((o) => o.dono !== j.id && (o.dono || mundo.sorte() < 0.3)).sort((x, y) => dist(x, casa) - dist(y, casa));
       b.alvo = rivais.length && (b.ondas < 3 || mundo.sorte() < 0.25) ? rivais[0] : rivalMaisPerto(mundo, j);
     }
-    if (b.alvo) mandar('atacar', b.alvo.i);
+    if (b.alvo) mandar('atacar', (b.alvo.classe === 'b' && b.alvo.dono && protegida(mundo, b.alvo) ? mundo.nexoEm[mundo.mapa.regiao[b.alvo.i]] : b.alvo).i);
     return;
   }
   // em casa, espera na bandeira própria mais perto do rival
@@ -134,7 +137,7 @@ function guiarHeroi(mundo, j, b, perigo) {
     const { id } = f.habilidades[n];
     const defesa = id === 'cura';
     const casaPara = dist(h, casa) || 1;
-    const pulo = id === 'rolar' || id === 'foguete';
+    const pulo = id === 'rolar' || id === 'foguete' || id === 'cogumelo';
     if (defesa ? vida < 0.65 && perto : pulo ? b.fugindo && perto : perto >= 2 || dist(h, inimigo) < f.alcance) comandar(mundo, j.id, pulo ? { c: 'habilidade', n, x: ((casa.x - h.x) / casaPara) * 9, z: ((casa.z - h.z) / casaPara) * 9 } : { c: 'habilidade', n });
   }
   if (b.fugindo) { h.tarefa = null; b.destino = ir(h, casa, 4); return; }
@@ -147,7 +150,7 @@ function guiarHeroi(mundo, j, b, perigo) {
   if (contra > favor * 1.6 + 1) { b.destino = ir(h, casa, 4); return; }
   const bau = mundo.coisas.filter((c) => c.tipo === 'bau' && dist(h, c) < 42).sort((x, y) => dist(h, x) - dist(h, y))[0];
   if (bau && vida > 0.5) { b.destino = ir(h, bau, 2.4); return; }
-  const tomar = mundo.bandeiras.filter((o) => o.dono !== j.id && !(b.evitar[o.n] > mundo.tempo)).sort((x, y) => dist(h, x) + dist(casa, x) * 0.6 + (x.dono ? 14 : 0) - dist(h, y) - dist(casa, y) * 0.6 - (y.dono ? 14 : 0))[0];
+  const tomar = mundo.bandeiras.filter((o) => o.dono !== j.id && !(o.dono && protegida(mundo, o)) && !(b.evitar[o.n] > mundo.tempo)).sort((x, y) => dist(h, x) + dist(casa, x) * 0.6 + (x.dono ? 14 : 0) - dist(h, y) - dist(casa, y) * 0.6 - (y.dono ? 14 : 0))[0];
   // sem recurso para a próxima obra logo no começo: colhe um pouco à mão
   if (tomar && !(b.atacando && b.alvo && mundo.sorte() < 0.5)) {
     if (tomar !== b.meta) { b.meta = tomar; b.desde = mundo.tempo; }

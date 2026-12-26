@@ -1,5 +1,5 @@
 // Quem fere quem: procurar alvo, tirar vida, projétil e zona no chão.
-import { REGRAS } from './dados.js';
+import { POR_NIVEL, REGRAS } from './dados.js';
 import { MOITA } from './mapa.js';
 
 export const dist = (a, b) => Math.hypot(a.x - b.x, a.z - b.z);
@@ -72,21 +72,29 @@ export function coisaPerto(mundo, dono, x, z, raio) {
   return melhor;
 }
 
-export function ferir(mundo, alvo, dano, autor, { predio = 1, lento = 0, gelo = 0 } = {}) {
+// nexus de pé na área segura a bandeira dela: primeiro cai o nexus
+export const protegida = (mundo, b) => { const c = mundo.nexoEm[mundo.mapa.regiao[b.i]]; return !!c && c.dono === b.dono && c.pronto === 1 && mundo.tempo <= REGRAS.horaFinal; };
+
+export function ferir(mundo, alvo, dano, autor, { predio = 1, lento = 0, gelo = 0, preso = 0 } = {}) {
   if (alvo.vida <= 0 || alvo.dono === autor.dono || alvo.morto) return;
   if (alvo.classe === 'b' && !alvo.dono) return;
   if (alvo.classe === 'o') { if (alvo.tipo !== 'bau') { alvo.vida -= dano; alvo.ultimo = autor.dono; } return; }
-  let d = dano;
+  const evo = mundo.jogador(alvo.dono)?.evo;
+  let d = dano * (1 + POR_NIVEL.garra * (mundo.jogador(autor.dono)?.evo.garra ?? 0));
   if (alvo.classe === 'c' || alvo.classe === 'b') {
-    d *= predio;
-    if (mundo.tempo > REGRAS.horaFinal) d *= 1 + (mundo.tempo - REGRAS.horaFinal) / 75;
+    if (alvo.classe === 'b' && protegida(mundo, alvo)) return;
+    d *= predio * (mundo.tempo > REGRAS.horaFinal ? 1 : 1 - POR_NIVEL.blindagem * (evo?.muralha ?? 0));
+    if (mundo.tempo > REGRAS.horaFinal) d *= 1 + (mundo.tempo - REGRAS.horaFinal) / 40;
     alvo.ferido = mundo.tempo;
     if (alvo.tipo === 'nexo') avisarAtaque(mundo, alvo);
   } else {
+    d *= 1 - POR_NIVEL.blindagem * (evo?.muralha ?? 0);
     if (alvo.escudo > 0) d *= 0.4;
     if (alvo.intocavel > 0) return;
     if (lento) alvo.lento = Math.max(alvo.lento, lento);
     if (gelo) alvo.gelo = Math.max(alvo.gelo, alvo.classe === 'h' ? gelo * 0.6 : gelo);
+    // preso: os pés não saem do lugar, mas as mãos continuam livres
+    if (preso) alvo.preso = Math.max(alvo.preso, alvo.classe === 'h' ? preso * 0.6 : preso);
     alvo.ferido = mundo.tempo;
   }
   alvo.vida -= d;
@@ -112,13 +120,18 @@ export function ferirArea(mundo, x, z, raio, dano, autor, opcoes = {}) {
 }
 
 // projétil teleguiado: a regra só espera a hora de chegar; o voo é desenhado na tela
-const VOO = { flecha: 26, flechona: 40, magia: 18, bomba: 13, pedra: 14, gelo: 20 };
+const VOO = { flecha: 26, flechona: 40, magia: 18, bomba: 13, pedra: 14, gelo: 20, semente: 22 };
 export function atirar(mundo, autor, alvo, tiro, dano, { area = 0, predio = 1, lento = 0 } = {}) {
   const t = Math.max(0.08, dist(autor, alvo) / VOO[tiro]);
-  mundo.voando.push({ alvo, x: alvo.x, z: alvo.z, t, tiro, dano: dano * doAlto(mundo, autor, alvo), dono: autor.dono, area, predio, lento });
-  avisar(mundo, { e: 'tiro', tiro, x: autor.x, z: autor.z, a: autor.id, x2: alvo.x, z2: alvo.z, id: alvo.id, t, y: autor.classe === 'c' ? 1 : 0 });
+  mundo.voando.push({ alvo, x0: autor.x, z0: autor.z, x: alvo.x, z: alvo.z, t, tiro, dano: dano * doAlto(mundo, autor, alvo), dono: autor.dono, area, predio, lento });
+  avisar(mundo, { e: 'tiro', tiro, x: autor.x, z: autor.z, a: autor.id, x2: alvo.x, z2: alvo.z, id: alvo.id, t, y: autor.classe === 'c' ? 1 : 0, dono: autor.dono });
 }
 
+// a cúpula rival no caminho: cobre onde o tiro chega e não cobre de onde ele saiu
+function aparado(mundo, p) {
+  const dentro = (z, x, zz) => Math.hypot(z.x - x, z.z - zz) <= z.raio;
+  return mundo.zonas.some((z) => z.abrigo && z.dono !== p.dono && dentro(z, p.x, p.z) && !dentro(z, p.x0, p.z0));
+}
 export function passoProjeteis(mundo, dt) {
   const { voando } = mundo;
   let n = 0;
@@ -126,6 +139,7 @@ export function passoProjeteis(mundo, dt) {
     if (p.alvo.vida > 0) { p.x = p.alvo.x; p.z = p.alvo.z; }
     p.t -= dt;
     if (p.t > 0) { voando[n++] = p; continue; }
+    if (aparado(mundo, p)) { avisar(mundo, { e: 'aparou', x: p.x, z: p.z }); continue; }
     if (p.area) {
       ferirArea(mundo, p.x, p.z, p.area, p.dano, p, p);
       avisar(mundo, { e: 'boom', x: p.x, z: p.z, r: p.area, tipo: p.tiro });
@@ -159,6 +173,8 @@ export function criarQueda(mundo, { cai, de, ...z }) {
   avisar(mundo, { e: 'queda', tipo: z.tipo, x: de.x, z: de.z, x2: z.x, z2: z.z, r: z.raio, t: cai, dono: z.dono });
 }
 function agir(mundo, z) {
+  if (z.abrigo) return;
+  if (z.atira) { const alvo = inimigoPerto(mundo, z.dono, z.x, z.z, z.raio) ?? predioPerto(mundo, z.dono, z.x, z.z, z.raio, true); if (alvo) atirar(mundo, z, alvo, z.atira, z.dano, { predio: 0.6 }); return; }
   if (z.cura) { moveisPerto(mundo, z.x, z.z, z.raio, (e) => { if (e.dono === z.dono) e.vida = Math.min(e.vidaMax, e.vida + (e.classe === 'h' ? z.cura : e.vidaMax * 0.12)); }); return; }
   ferirArea(mundo, z.x, z.z, z.raio, z.dano, z, { predio: z.predio ?? 0.5, lento: z.lento, gelo: z.gelo });
   if (!z.queda) return;

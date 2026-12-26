@@ -4,6 +4,7 @@ import { criarBandeira, passoBandeira, perderBandeira } from './bandeiras.js';
 import { passoBot } from './bot.js';
 import { criarCoisa, passoCoisas } from './achados.js';
 import { avisar, esconder, passoProjeteis, passoZonas, repartirCelas } from './combate.js';
+import { evolucaoNova, passoEvolucao } from './evolucao.js';
 import { cairPredio, criarNexo, passoPredio } from './construcoes.js';
 import { CONSTRUCOES, DIFICULDADES, REGRAS, TESOURO, TROPAS, maxTropas } from './dados.js';
 import { criarHeroi, ganharXp, matarHeroi, passoHeroi } from './herois.js';
@@ -24,6 +25,7 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
     coisaEm: new Array(mapa.grade.total).fill(null), versaoChao: 0, rotas: { versao: 0, campos: new Map() }, proximoBau: TESOURO.primeiro,
     predioEm: new Array(mapa.grade.total).fill(null), solidos: Float32Array.from(mapa.tiles, (t) => RAIO_SOLIDO[t]),
     donos: mapa.bases.map((_, k) => (k < jogadores.length ? k + 1 : 0)), // dono de cada base (nexus, depois bandeiras)
+    nexoEm: mapa.bases.map(() => null), // o nexus de pé em cada área
     celas: new Array(mapa.grade.total), ocupadas: [],
     novoId: () => ++id,
     jogador: (n) => mundo.jogadores[n - 1],
@@ -34,11 +36,12 @@ export function criarMundo({ semente, tamanho = 'pequeno', jogadores }) {
     dificuldadeDe: (j) => DIFICULDADES[j.bot],
     predioPorId: (n) => mundo.predios.find((c) => c.id === n),
   };
-  mundo.nexos = jogadores.map((_, k) => criarNexo(mundo, k + 1, mapa.bases[k]));
+  const evolucoes = jogadores.map(evolucaoNova);
+  mundo.nexos = jogadores.map((_, k) => criarNexo(mundo, k + 1, mapa.bases[k], evolucoes[k].nv.nexo)); // o principal de cada um
   for (let k = jogadores.length; k < mapa.bases.length; k++) criarBandeira(mundo, mapa.bases[k], k - jogadores.length);
   mundo.jogadores = jogadores.map((d, k) => ({
     id: k + 1, nome: d.nome, heroi: d.heroi, bot: d.bot || '', mente: null, rec: { ...REGRAS.inicio }, pop: 0, fora: false, entrada: { x: 0, z: 0 }, h: null,
-    visao: criarVisao(mapa.grade), numeros: { abates: 0, herois: 0, mortes: 0, bandeiras: 0, obras: 0, tropas: 0, derrubou: 0, achados: 0 },
+    ...evolucoes[k], visao: criarVisao(mapa.grade), numeros: { abates: 0, herois: 0, mortes: 0, bandeiras: 0, obras: 0, tropas: 0, derrubou: 0, achados: 0 },
   }));
   for (const j of mundo.jogadores) j.h = criarHeroi(mundo, j, mundo.nexos[j.id - 1]);
   for (const [tipo, i] of mapa.coisas) criarCoisa(mundo, tipo, i);
@@ -54,7 +57,7 @@ export function eliminar(mundo, id, por = 0) {
   j.h.morto = Infinity;
   avisar(mundo, { e: 'eliminado', dono: id, por, x: mundo.nexoDe(id).x, z: mundo.nexoDe(id).z, geral: true });
   for (const c of mundo.predios) if (c.dono === id) { c.vida = 0; c.ultimo = 0; }
-  for (const u of mundo.tropas) if (u.dono === id) u.vida = 0;
+  for (const u of mundo.tropas) if (u.dono === id) { u.vida = 0; u.ultimo = 0; }
   for (const b of mundo.bandeiras) if (b.dono === id) perderBandeira(mundo, b, por);
   mundo.minas = mundo.minas.filter((m) => m.dono !== id);
   mundo.donos[id - 1] = 0;
@@ -63,6 +66,14 @@ export function eliminar(mundo, id, por = 0) {
     mundo.fim = { vencedor: vivos[0]?.id ?? 0, tempo: mundo.tempo };
     avisar(mundo, { e: 'fim', vencedor: mundo.fim.vencedor, geral: true });
   }
+}
+
+// caiu um nexus: quem tem outro de pé continua, e ele vira o principal
+function perderNexo(mundo, c) {
+  const outros = mundo.predios.filter((o) => o.tipo === 'nexo' && o.dono === c.dono && o.pronto === 1);
+  if (!outros.length) { eliminar(mundo, c.dono, c.ultimo); return; }
+  if (mundo.nexos[c.dono - 1] === c) [mundo.nexos[c.dono - 1]] = outros.sort((a, b) => Math.hypot(a.x - c.x, a.z - c.z) - Math.hypot(b.x - c.x, b.z - c.z));
+  avisar(mundo, { e: 'nexoCaiu', dono: c.dono, por: c.ultimo, restam: outros.length, x: c.x, z: c.z, geral: true });
 }
 
 function enterrar(mundo) {
@@ -82,8 +93,8 @@ function enterrar(mundo) {
   for (const c of caidos) {
     cairPredio(mundo, c);
     const j = c.ultimo && mundo.jogador(c.ultimo);
-    if (j) { j.numeros.derrubou++; ganharXp(mundo, j.id, 15); }
-    if (c.tipo === 'nexo') eliminar(mundo, c.dono, c.ultimo);
+    if (j) { j.numeros.derrubou++; ganharXp(mundo, j.id, c.tipo === 'nexo' ? REGRAS.xp.nexo : REGRAS.xp.derrubou); }
+    if (c.tipo === 'nexo') perderNexo(mundo, c);
   }
 }
 
@@ -98,6 +109,7 @@ export function passo(mundo, dt = DT) {
   for (const j of mundo.jogadores) {
     if (j.fora) continue;
     for (const r of ['m', 'p', 'c']) j.rec[r] += REGRAS.gotejo * dt;
+    passoEvolucao(mundo, j, dt);
     if (j.bot) passoBot(mundo, j, dt);
     passoHeroi(mundo, j, dt);
   }

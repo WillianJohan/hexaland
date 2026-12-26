@@ -1,5 +1,5 @@
 // A ilhota da tela inicial: o herói escolhido em cima de um pedacinho do tabuleiro.
-import { CORES } from '../../nucleo/dados.js';
+import { CORES, HEROIS } from '../../nucleo/dados.js';
 import { xDe, zDe } from '../../nucleo/hex.js';
 import { Lote, THREE, juntar, peca, tubo } from './base.js';
 import { CENARIO_3D } from './modelos-cenario.js';
@@ -30,7 +30,7 @@ export function criarVitrine(palco) {
       if (id === quem) return;
       if (figura) { grupo.remove(figura.raiz); figura.raiz.traverse((o) => o.geometry?.dispose()); }
       quem = id;
-      figura = criarFigura(id, CORES[['espada', 'arco', 'mago', 'bomba'].indexOf(id)] ?? CORES[0]);
+      figura = criarFigura(id, CORES[HEROIS.findIndex((h) => h.id === id)] ?? CORES[0]);
       grupo.add(figura.raiz);
       figura.pular(0.45);
       figura.rodopiar();

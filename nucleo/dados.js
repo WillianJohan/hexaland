@@ -26,6 +26,7 @@ export const REGRAS = {
   horaFinal: 480, // depois disto o dano em construção cresce sem parar, para a partida acabar
   doAlto: 1.15, // dano de quem bate de um terreno mais alto
   acharNaMoita: 4.2, // a esta distância quem está na moita aparece
+  xp: { heroi: 40, bandeira: 25, derrubou: 18, nexo: 80, obra: 5 }, // pontos do herói por feito, dele ou das tropas
   grupo: 3, // quantos reforços se juntam antes de sair para o ataque
 };
 
@@ -45,7 +46,7 @@ export const COISAS = {
 };
 export const TESOURO = { primeiro: 40, cada: 70, perto: 3.4, segundos: 2, ganho: { m: 50, p: 50, c: 50 }, xp: 35, furia: 10 };
 
-export const NEXO = { vida: 2400, raio: 2.3, alcanceTiles: 5, dano: 26, ritmo: 0.75, visaoTiles: 7 };
+export const NEXO = { vida: 2400, raio: 2.3, alcanceTiles: 5, dano: 26, ritmo: 0.75, visaoTiles: 7, raioExtra: 1.6, ruinaFinal: 0.01 }; // na hora final todo nexus se gasta, menos o de quem tem mais bandeiras; o extra, 3 vezes mais
 
 // `mira` diz como a habilidade aponta: 'eu' (em volta do herói), 'area' (círculo num ponto), 'linha' (reta) ou 'salto'
 // (para onde o herói vai). `auto` é o que um toque simples faz quando não há rival por perto.
@@ -70,7 +71,7 @@ export const HEROIS = [
   },
   {
     id: 'mago', nome: 'Orion', titulo: 'Mago', frase: 'Controla a briga e cuida da tropa.',
-    vida: 270, dano: 20, ritmo: 0.9, alcance: 11.5, velocidade: 6.7, area: 1.8, predio: 0.9, tiro: 'magia',
+    vida: 290, dano: 23, ritmo: 0.9, alcance: 11.5, velocidade: 6.7, area: 1.8, predio: 0.9, tiro: 'magia',
     habilidades: [
       { id: 'fogo', nome: 'Meteoro', recarga: 9, mira: 'area', alcance: 14, raio: 3.6, texto: 'Cai do céu, explode e deixa o chão queimando.' },
       { id: 'gelo', nome: 'Prisão de gelo', recarga: 14, mira: 'area', alcance: 11, raio: 4.4, texto: 'Congela por 2 segundos todo rival dentro do círculo.' },
@@ -79,11 +80,29 @@ export const HEROIS = [
   },
   {
     id: 'bomba', nome: 'Pavio', titulo: 'Bombardeiro', frase: 'Construção na frente dele não dura.',
-    vida: 330, dano: 26, ritmo: 1.15, alcance: 10, velocidade: 6.7, area: 2.6, predio: 1.7, tiro: 'bomba',
+    vida: 330, dano: 26, ritmo: 1.15, alcance: 10, velocidade: 6.7, area: 2.6, predio: 1.45, tiro: 'bomba',
     habilidades: [
       { id: 'bombao', nome: 'Bombona', recarga: 10, mira: 'area', alcance: 13, raio: 4.6, texto: 'Bomba gigante. Causa o dobro de dano em construção.' },
       { id: 'mina', nome: 'Armadilha', recarga: 6, mira: 'area', auto: 'pe', alcance: 9, raio: 3.6, texto: 'Mina escondida que explode quando pisam. Até 4 no mapa.' },
       { id: 'foguete', nome: 'Mochila-foguete', recarga: 12, mira: 'salto', alcance: 13, raio: 3.4, texto: 'Voa por cima de tudo. Explode ao sair e ao pousar.' },
+    ],
+  },
+  {
+    id: 'forja', nome: 'Bigorna', titulo: 'Robô de forja', frase: 'Lento e enorme: o time briga atrás dele.',
+    vida: 580, dano: 34, ritmo: 0.95, alcance: 3.2, velocidade: 6.2, area: 0, predio: 1.3,
+    habilidades: [
+      { id: 'ima', nome: 'Ímã', recarga: 9, mira: 'linha', alcance: 13, largura: 2.2, texto: 'Puxa para perto dele todo rival que estiver na faixa.' },
+      { id: 'cupula', nome: 'Cúpula', recarga: 16, mira: 'eu', alcance: 0, raio: 5.5, texto: 'Por 5 segundos, tiro de fora não acerta ninguém do seu time aqui dentro.' },
+      { id: 'marretada', nome: 'Marretada', recarga: 12, mira: 'salto', auto: 'rival', alcance: 10, raio: 3.8, texto: 'Salta e esmaga o chão. Quem estiver embaixo fica sem ação por um instante.' },
+    ],
+  },
+  {
+    id: 'planta', nome: 'Jade', titulo: 'Botânica', frase: 'Planta uma emboscada e deixa o rival vir.',
+    vida: 310, dano: 18, ritmo: 0.7, alcance: 11.5, velocidade: 7, area: 0, predio: 0.8, tiro: 'semente',
+    habilidades: [
+      { id: 'flor', nome: 'Flor atiradora', recarga: 12, mira: 'area', auto: 'pe', alcance: 8, raio: 9, texto: 'Uma flor que atira sozinha nos rivais por 8 segundos.' },
+      { id: 'cipo', nome: 'Cipó', recarga: 11, mira: 'linha', alcance: 14, largura: 1.5, texto: 'Raízes saem do chão em linha reta e prendem os pés de quem pegar.' },
+      { id: 'cogumelo', nome: 'Cogumelo-mola', recarga: 10, mira: 'salto', alcance: 10, raio: 3.6, texto: 'Quica para longe e deixa no lugar uma nuvem que machuca e atrasa.' },
     ],
   },
 ];
@@ -96,22 +115,6 @@ export const TROPAS = {
   catapulta: { nome: 'Catapulta', vida: 85, dano: 20, ritmo: 2.6, alcance: 18, velocidade: 3.1, predio: 3.2, comida: 15, xp: 12, tiro: 'pedra', area: 2.2, cerco: true },
 };
 export const VISAO_TROPA = 5; // tiles que a tropa enxerga
-
-// trilhas de melhoria: cada uma vai até o nível 3
-export const TRILHAS = {
-  quartel: [
-    { id: 'quantidade', nome: 'Quantidade', texto: '+2 na tropa' },
-    { id: 'frequencia', nome: 'Frequência', texto: 'treina 20% mais rápido' },
-    { id: 'forca', nome: 'Força', texto: '+25% de vida e dano' },
-  ],
-  torre: [
-    { id: 'dano', nome: 'Dano', texto: '+30% de dano' },
-    { id: 'cadencia', nome: 'Cadência', texto: 'atira 20% mais rápido' },
-    { id: 'alcance', nome: 'Alcance', texto: '+1 tile de alcance' },
-  ],
-  mina: [{ id: 'producao', nome: 'Produção', texto: '+40% de produção' }],
-};
-export const NIVEL_TRILHA = 3;
 
 // `em`: em que tile se constrói. `familia` decide o painel e as trilhas de melhoria.
 export const CONSTRUCOES = {
@@ -126,20 +129,44 @@ export const CONSTRUCOES = {
   canhao: { nome: 'Torre-canhão', curto: 'Canhão', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 60, p: 80 }, vida: 540, obra: 8, alcanceTiles: 5, dano: 26, ritmo: 1.9, tiro: 'bomba', area: 3, texto: 'Acerta grupos inteiros.' },
   gelo: { nome: 'Torre de gelo', curto: 'Gelo', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 50, p: 60 }, vida: 420, obra: 7, alcanceTiles: 4, dano: 6, ritmo: 0.9, tiro: 'gelo', area: 2, lento: 2, texto: 'Deixa os inimigos lentos.' },
   mirante: { nome: 'Mirante', familia: 'torre', em: ['grama', 'terra', 'moita'], custo: { m: 80, p: 110 }, vida: 380, obra: 10, alcanceTiles: 9, dano: 46, ritmo: 2.8, tiro: 'flechona', texto: 'Alcance de 9 tiles, tiro forte e lento.' },
+  nexo: { nome: 'Nexus', familia: 'nexo', em: ['grama', 'terra', 'moita'], custo: { m: 160, p: 160, c: 60 }, vida: 1300, obra: 18, texto: 'Um por área. Atira, cura, protege a bandeira daqui e te mantém no jogo.' },
 };
 export const ORDEM_CONSTRUCOES = Object.keys(CONSTRUCOES);
 export const RECURSOS = { m: { nome: 'Madeira' }, p: { nome: 'Pedra' }, c: { nome: 'Comida' } };
 export const RAIO_PREDIO = 1.2;
 
-export const custoMelhoria = (tipo, nivel) => {
-  const { custo, familia } = CONSTRUCOES[tipo];
-  const k = familia === 'mina' ? 1.2 * (nivel + 1) : 0.6 + 0.55 * nivel;
+// A evolução é do jogador, não da construção: cada linha vale para tudo daquele tipo no mapa, de pé ou ainda por fazer.
+// `passos` diz qual dos números da construção (nv) cada nível melhora.
+const PASSOS = { quartel: [2, 0, 1, 2, 0, 1], torre: [0, 1, 2, 0, 1, 2], mina: [0, 0, 0] };
+export const GANHOS = { quartel: ['quantidade', 'frequencia', 'forca'], torre: ['dano', 'cadencia', 'alcance'], mina: ['producao'] };
+// quanto cada nível das linhas do nexus e das habilidades soma
+export const POR_NIVEL = { torreta: 0.35, muralha: 0.25, blindagem: 0.07, passo: 0.06, garra: 0.08, fartura: 0.12, habForca: 0.22, habRecarga: 0.08 };
+const doNexo = (nome, texto, custo) => ({ grupo: 'nexo', nome, texto, max: 3, custo });
+const doHeroi = (n) => ({ grupo: 'heroi', hab: n, max: 3, custo: { m: 35, p: 35, c: 35 } });
+export const LINHAS = {
+  ...Object.fromEntries(Object.entries(CONSTRUCOES).filter(([, f]) => PASSOS[f.familia]).map(([tipo, f]) => [tipo, { grupo: 'obras', nome: f.nome, max: PASSOS[f.familia].length, passos: PASSOS[f.familia], custo: f.custo }])),
+  torreta: doNexo('Torreta', 'O tiro do nexus fica 35% mais forte.', { m: 60, p: 90 }),
+  muralha: doNexo('Muralha', 'Nexus com 25% mais vida. O time leva 7% menos dano.', { m: 50, p: 110 }),
+  passo: doNexo('Passo leve', 'Herói e tropas andam 6% mais rápido.', { m: 70, c: 70 }),
+  garra: doNexo('Garra', 'Herói, tropas e torres batem 8% mais forte.', { p: 80, c: 70 }),
+  fartura: doNexo('Fartura', 'Serraria, pedreira e horta rendem 12% a mais.', { m: 80, p: 50 }),
+  hab0: doHeroi(0), hab1: doHeroi(1), hab2: doHeroi(2),
+};
+export const ORDEM_LINHAS = Object.keys(LINHAS);
+export const tempoLinha = (n) => 8 + n * 4; // segundos até o nível n + 1 ficar pronto
+export const nivelPedido = (id, n) => (LINHAS[id].grupo === 'heroi' ? 2 + n * 2 : 0); // do herói, para evoluir a habilidade
+export function custoLinha(id, n) {
+  const { custo, grupo } = LINHAS[id];
+  const k = { obras: 1.1 + 0.55 * n, nexo: 1 + 0.7 * n, heroi: 1 + n }[grupo];
   const saida = {};
   for (const r of ['m', 'p', 'c']) if (custo[r]) saida[r] = Math.round((custo[r] * k) / 5) * 5;
-  if (familia === 'mina') saida.p = 15 * (nivel + 1);
-  if (familia === 'quartel') saida.c = 30 * (nivel + 1); // tropa melhor come mais
+  const familia = CONSTRUCOES[id]?.familia;
+  if (familia === 'mina') saida.p = 20 * (n + 1);
+  if (familia === 'quartel') saida.c = 35 * (n + 1); // tropa melhor come mais
   return saida;
-};
+}
+// o que já está evoluído, do jeito compacto que a vista manda
+export const lerEvolucao = (texto) => Object.fromEntries(ORDEM_LINHAS.map((id, k) => [id, Number(texto?.[k] ?? 0)]));
 export const podePagar = (rec, custo) => ['m', 'p', 'c'].every((r) => (custo[r] ?? 0) <= rec[r] + 1e-6);
 
 // os números que valem com as melhorias aplicadas

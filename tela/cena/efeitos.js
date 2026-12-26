@@ -13,9 +13,11 @@ const TIROS = {
   meteoro: { reto: true, rastro: '#ff8a2b', escala: 1.5, fazer: () => juntar([peca(pedrinha(0.75), '#7a3b3f'), peca(pedrinha(0.62), '#ffb52b', { x: 0.24, y: -0.24 }), peca(pedrinha(0.34), '#fff3b0', { x: 0.5, y: -0.5 }), ...[0, 1, 2].map((k) => peca(cone(0.42 - k * 0.1, 1.5 + k * 0.5, 6), ['#ff5a2b', '#ff9a2b', '#ffe27a'][k], { x: -0.7 - k * 0.25, y: 0.7 + k * 0.25, rz: 0.785 }))]) },
   mina: { arco: 3, gira: true, escala: 0.9, de: 'bomba' },
   pedra: { arco: 5.5, gira: true, rastro: '#d9b08a', fazer: () => juntar([peca(pedrinha(0.46), '#98a3b8')]) },
+  semente: { arco: 0.7, gira: true, rastro: '#b8f56a', fazer: () => juntar([peca(bola(0.26, 9), '#7a4a2c', { sx: 1.35 }), peca(bola(0.2, 8), '#ffd23f', { x: 0.14, y: 0.05, sx: 1.2 }), peca(new THREE.OctahedronGeometry(0.26), '#6fdc4a', { x: -0.38, y: 0.12, sx: 1.3, sy: 0.35, rz: 0.4 })]) },
   gelo: { arco: 0.8, gira: true, rastro: '#c9f5ff', fazer: () => juntar([peca(new THREE.OctahedronGeometry(0.36), '#7fe3ff', { sy: 1.6 }), peca(new THREE.OctahedronGeometry(0.18), '#ffffff', { x: 0.1, y: 0.1, sy: 1.6 })]) },
 };
 const PALETAS = {
+  marreta: ['#ffffff', '#ffe27a', '#ff9a2b'],
   gelo: ['#ffffff', '#a9efff', '#5fd0ff'], prisao: ['#ffffff', '#a9efff', '#5fd0ff'], magia: ['#ffffff', '#b9f4ff', '#b06bff'], pedra: ['#e9c49a', '#b9c2d3', '#ffffff'], barril: ['#fff3b0', '#ffb52b', '#ff3d3d', '#5a4a6e'],
   outro: ['#fff3b0', '#ffb52b', '#ff5a2b', '#5a4a6e'],
 };
@@ -51,6 +53,17 @@ export function criarEfeitos(cena, camera, cores, altura = { em: () => 0 }) {
     cristais: lote(juntar([peca(new THREE.OctahedronGeometry(0.42), '#a9efff', { y: 0.55, sy: 2.4 }), peca(new THREE.OctahedronGeometry(0.28), '#e2fbff', { x: 0.42, y: 0.3, sy: 2, rz: -0.4 }), peca(new THREE.OctahedronGeometry(0.24), '#6fd6ff', { x: -0.34, y: 0.26, z: 0.2, sy: 2, rz: 0.45 })]), 120, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#3aa8e0', emissiveIntensity: 0.35, flatShading: true }), { tracar: 0.04 }),
   };
 
+  Object.assign(L, {
+    cupulas: lote(peca(new THREE.SphereGeometry(1, 28, 12, 0, Math.PI * 2, 0, MEIO), '#ffffff'), 12, claro(0.2)),
+    // a armação da cúpula: aros que fazem a bolha parecer sólida sem esconder quem está dentro
+    aros: lote(juntar([0, 1, 2].map((k) => peca(new THREE.TorusGeometry(1, 0.012, 5, 40, Math.PI), '#ffffff', { ry: (k * Math.PI) / 3 }))), 12, claro(0.75)),
+    raizes: lote(juntar([peca(new THREE.TorusGeometry(0.42, 0.12, 6, 12, Math.PI), '#5a9a35', {}), peca(cone(0.12, 0.42, 5), '#7cc84a', { x: 0.42, y: 0.2, rz: -0.5 }), peca(cone(0.1, 0.34, 5), '#7cc84a', { x: -0.1, y: 0.56, rz: 0.4 }), peca(bola(0.13, 6), '#ff8fc4', { x: -0.4, y: 0.24 })]), 160, new THREE.MeshLambertMaterial({ vertexColors: true }), { tracar: 0.05 }),
+    flores: lote(juntar([
+      peca(tubo(0.1, 0.16, 1.5, 7), '#4f9a34', { y: 0.75 }), ...[0, 1, 2, 3].map((k) => peca(bola(0.42, 8), '#6fc944', { x: Math.cos(k * MEIO + 0.7) * 0.5, z: Math.sin(k * MEIO + 0.7) * 0.5, y: 0.14, sy: 0.3 })),
+      ...Array.from({ length: 8 }, (_, k) => peca(bola(0.27, 8), k % 2 ? '#ff74b8' : '#ff9acb', { x: 0.1, y: 1.75 + Math.sin(k * 0.785) * 0.52, z: Math.cos(k * 0.785) * 0.52, sx: 0.5 })),
+      peca(bola(0.4, 12), '#ffd23f', { x: 0.16, y: 1.75, sx: 0.75 }), peca(tubo(0.17, 0.2, 0.34, 9), '#8a5632', { x: 0.52, y: 1.75, rz: -MEIO }),
+    ]), 16, new THREE.MeshLambertMaterial({ vertexColors: true, emissive: '#ffffff', emissiveIntensity: 0.06 }), { tracar: 0.05 }),
+  });
   const voando = [];
   const pedacos = [];
   const passageiros = []; // { l: lote, idade, vida, fn(k) -> posição e opções } — clarões, luas, colunas, riscos
@@ -112,7 +125,17 @@ export function criarEfeitos(cena, camera, cores, altura = { em: () => 0 }) {
       }
     },
     queimar(x, z, r, cor = '#2a1a2e', vida = 3.5) { const h = chao(x, z) + 0.05; const g = acaso(0, 6); passar('queimados', vida, (k) => [x, h, z, { rumo: g, s: r * (k > 0.7 ? 1 - (k - 0.7) / 0.3 : 1), tinta: cor }]); },
-    zona(tipo, x, z, raio, dura) { zonas.push({ tipo, x, z, y: topo(x, z, raio), raio, resta: dura, cai: 0 }); },
+    // raízes que brotam do chão ao longo de uma linha
+    brotar(x, z, rumo, longe, vida = 1.7) {
+      for (let d = 1; d < longe; d += 0.75) {
+        const lado = acaso(-0.7, 0.7); const px = x + Math.cos(rumo) * d - Math.sin(rumo) * lado; const pz = z + Math.sin(rumo) * d + Math.cos(rumo) * lado;
+        const h = chao(px, pz); const s = acaso(0.9, 1.5); const g = rumo + acaso(-0.7, 0.7);
+        passar('raizes', vida, (k) => [px, h - 0.05, pz, { rumo: g, s: s * (k < 0.1 ? k / 0.1 : k > 0.8 ? (1 - k) / 0.2 : 1) }], d * 0.018);
+      }
+    },
+    zona(tipo, x, z, raio, dura, dono) { zonas.push({ tipo, x, z, y: tipo === 'flor' ? chao(x, z) : topo(x, z, raio), raio, dura, resta: dura, cai: 0, rumo: 0, cor: cores[dono - 1] ?? '#ffffff' }); },
+    // a flor vira para onde atirou
+    apontar(x, z, rumo) { for (const o of zonas) if (o.tipo === 'flor' && Math.hypot(o.x - x, o.z - z) < 0.3) { o.rumo = rumo; o.coice = 1; } },
     // aviso no chão de onde algo vai cair
     aviso(x, z, raio, dura, meu) {
       const h = topo(x, z, raio) + 0.1; const cor = meu ? '#ffffff' : '#ff3d3d';
@@ -131,6 +154,7 @@ export function criarEfeitos(cena, camera, cores, altura = { em: () => 0 }) {
       e.estourar(x, z, { n: Math.round(5 + 6 * k), cor: p.slice(0, 3), forca: raio * 2.2, tam: 0.38 * k + 0.1, vida: 0.45, sobe: 5, peso: 7 });
       e.estourar(x, z, { n: Math.round(4 + 6 * k), cor: tipo === 'gelo' ? p : [p[2], p[1], '#7a5a4a'], forma: 'lascas', forca: raio * 3, tam: 0.24, vida: 0.7, sobe: 8, peso: 18 });
       if (tipo === 'gelo' || tipo === 'magia') return;
+      if (tipo === 'marreta') { for (let q = 0; q < 8; q++) e.raio(x, z, x + Math.cos(q * 0.785) * raio, z + Math.sin(q * 0.785) * raio, '#5a4a6e', 0.12, 0.7, 0.8); e.poeira(x, z, 16); }
       e.queimar(x, z, raio * 0.75);
       if (raio > 3) { e.anel(x, z, raio * 1.15, '#ffffff', 0.5, raio * 0.4); e.estourar(x, z, { n: 7, cor: ['#ffffff', '#ffd23f'], forca: raio * 2.8, tam: 0.42, vida: 0.6, estrela: true, sobe: 7 }); const h = chao(x, z); for (let q = 0; q < 6; q++) e.fumaca(x + acaso(-1, 1) * raio * 0.5, h + 0.5, z + acaso(-1, 1) * raio * 0.5, 1, q % 2 ? '#6b5a78' : '#8d7d9c', 0.7); }
     },
@@ -159,6 +183,26 @@ export function criarEfeitos(cena, camera, cores, altura = { em: () => 0 }) {
       n = 0;
       for (const z of zonas) {
         z.resta -= dt;
+        const abre = Math.min(1, (z.dura - z.resta) * 5, z.resta * 5);
+        if (z.tipo === 'flor') {
+          z.coice = Math.max(0, (z.coice ?? 0) - dt * 6);
+          L.flores.por(z.x, z.y, z.z, { rumo: z.rumo, sx: abre * (1.45 - z.coice * 0.25), sz: abre * 1.45, sy: abre * (1.45 + Math.sin(t * 5) * 0.03) });
+          L.aneis.por(z.x, z.y + 0.1, z.z, { s: 1.2 * abre, tinta: z.cor });
+          if (z.resta > 0) zonas[n++] = z;
+          continue;
+        }
+        if (z.tipo === 'cupula') {
+          const r = z.raio * abre;
+          L.cupulas.por(z.x, z.y - 0.1, z.z, { s: r, tinta: z.cor }); L.aros.por(z.x, z.y - 0.1, z.z, { s: r, rumo: t * 0.35, tinta: '#ffffff' }); L.aneis.por(z.x, z.y + 0.1, z.z, { s: r, tinta: z.cor });
+          if (z.resta > 0) zonas[n++] = z;
+          continue;
+        }
+        if (z.tipo === 'polen') {
+          L.manchas.por(z.x, z.y + 0.08, z.z, { s: z.raio * abre, tinta: '#c86bff' }); L.aneis.por(z.x, z.y + 0.1, z.z, { s: z.raio * abre, tinta: '#f0b8ff' });
+          for (z.cai += dt * 16; z.cai > 1; z.cai--) { const a = acaso(0, 6.283); const r = Math.sqrt(Math.random()) * z.raio; e.soltar({ x: z.x + Math.cos(a) * r, y: 0.3, z: z.z + Math.sin(a) * r, cor: ['#d98bff', '#f6d0ff', '#b8f56a'][Math.floor(Math.random() * 3)], tam: acaso(0.2, 0.55), vida: 1, vy: 1.1 }); }
+          if (z.resta > 0) zonas[n++] = z;
+          continue;
+        }
         const fogo = z.tipo === 'fogo'; const cura = z.tipo === 'cura';
         L.manchas.por(z.x, z.y + 0.08, z.z, { s: z.raio, tinta: fogo ? '#ff5a2b' : cura ? '#3fe08a' : '#3f8fff' });
         L.aneis.por(z.x, z.y + 0.1, z.z, { s: z.raio * (1 + Math.sin(t * 9) * 0.02), tinta: fogo ? '#ffb52b' : cura ? '#b8ffd2' : '#8ff0ff' });

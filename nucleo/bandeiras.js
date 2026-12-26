@@ -1,7 +1,7 @@
 // As bandeiras. Três jeitos de tomar uma: o herói fica no círculo, as tropas ficam no círculo, ou alguém a derruba de
 // longe. `posse` vai de 0 a 1: 1 é firme na mão do dono; quem invade primeiro zera, depois enche para si.
-import { avisar, moveisPerto } from './combate.js';
-import { BANDEIRA } from './dados.js';
+import { avisar, moveisPerto, protegida } from './combate.js';
+import { BANDEIRA, REGRAS } from './dados.js';
 import { ganharXp } from './herois.js';
 
 export function criarBandeira(mundo, i, n) {
@@ -40,6 +40,7 @@ export function passoBandeira(mundo, b, dt) {
   const ritmo = Math.min(BANDEIRA.pesoMax, peso) * dt;
   if (b.dono === quem) { b.posse = Math.min(1, b.posse + ritmo / 4); return; }
   if (b.dono) {
+    if (protegida(mundo, b)) return;
     b.posse -= ritmo / BANDEIRA.inimiga;
     b.tomando = quem;
     if (b.posse <= 0) { perderBandeira(mundo, b, quem); b.tomando = quem; }
@@ -51,6 +52,6 @@ export function passoBandeira(mundo, b, dt) {
   Object.assign(b, { dono: quem, posse: 1, tomando: 0, vida: b.vidaMax });
   mundo.donos[mundo.jogadores.length + b.n] = quem;
   mundo.jogador(quem).numeros.bandeiras++;
-  ganharXp(mundo, quem, 25);
+  ganharXp(mundo, quem, REGRAS.xp.bandeira);
   avisar(mundo, { e: 'tomou', dono: quem, x: b.x, z: b.z, n: b.n, geral: true });
 }

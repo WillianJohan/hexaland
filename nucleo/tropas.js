@@ -1,7 +1,7 @@
 // As tropas pensam sozinhas: enxergam até VISAO_TROPA tiles, brigam com o que veem e obedecem à ordem do quartel delas
 // (defender uma área ou atacar um ponto).
 import { atirar, avisar, dist, doAlto, ferir, inimigoPerto, predioPerto } from './combate.js';
-import { REGRAS, TROPAS, VISAO_TROPA, forcaTropa } from './dados.js';
+import { POR_NIVEL, REGRAS, TROPAS, VISAO_TROPA, forcaTropa } from './dados.js';
 import { PASSO } from './hex.js';
 import { deslocar, soltar } from './movimento.js';
 import { seguir } from './rota.js';
@@ -17,7 +17,7 @@ export function criarTropa(mundo, casa) {
   const u = {
     id: mundo.novoId(), classe: 'u', tipo: tropa, dono: casa.dono, casa, x: casa.x + Math.cos(a) * 1.7, z: casa.z + Math.sin(a) * 1.7, rumo: a, raio: 0.45,
     vida: f.vida * k, vidaMax: f.vida * k, dano: f.dano * k, espera: 0, olhar: mundo.sorte() * 0.4, alvo: null,
-    escudo: 0, gelo: 0, lento: 0, furia: 0, oculto: false, intocavel: 0, ferido: -99, golpe: -99, canto: mundo.sorte() * Math.PI * 2, longe: 0.8 + mundo.sorte() * 3.2, partiu: false, andando: false,
+    escudo: 0, gelo: 0, preso: 0, lento: 0, furia: 0, oculto: false, intocavel: 0, ferido: -99, golpe: -99, canto: mundo.sorte() * Math.PI * 2, longe: 0.8 + mundo.sorte() * 3.2, partiu: false, andando: false,
   };
   soltar(u, mundo.mapa, mundo.solidos);
   mundo.tropas.push(u);
@@ -45,7 +45,7 @@ function podePartir(mundo, u) {
 
 export function passoTropa(mundo, u, dt) {
   const f = TROPAS[u.tipo];
-  for (const c of ['escudo', 'gelo', 'lento', 'furia']) u[c] = Math.max(0, u[c] - dt);
+  for (const c of ['escudo', 'gelo', 'preso', 'lento', 'furia']) u[c] = Math.max(0, u[c] - dt);
   u.andando = false;
   if (u.gelo > 0) return;
   u.espera -= dt;
@@ -94,8 +94,8 @@ export function passoTropa(mundo, u, dt) {
   }
   const n = Math.hypot(vx, vz);
   if (n < 0.08) return;
-  u.andando = n > 0.4;
-  const v = f.velocidade * (u.lento > 0 ? 0.55 : 1) / Math.max(1, n);
+  u.andando = n > 0.4 && u.preso <= 0;
+  const v = f.velocidade * (1 + POR_NIVEL.passo * mundo.jogador(u.dono).evo.passo) * (u.preso > 0 ? 0 : u.lento > 0 ? 0.55 : 1) / Math.max(1, n);
   deslocar(u, vx * v, vz * v, dt, mundo.mapa, mundo.solidos);
 }
 

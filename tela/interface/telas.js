@@ -15,6 +15,8 @@ const PAGINAS = [
   ['Comida', 'Toda tropa come ao nascer. Sem horta, o quartel para.', (cor) => [miniatura('horta', cor, 130), icone('direita', 34), miniatura('soldado', cor, 100)]],
   ['Bandeiras', 'Fique no círculo até encher. O terreno em volta vira seu.', (cor) => [miniatura('mastro', cor, 150)]],
   ['Tropas', 'No botão Tropas você escolhe onde elas atacam ou defendem.', (cor) => [miniatura('soldado', cor, 96), miniatura('arqueiro', cor, 96), icone('atacar', 60)]],
+  ['Evoluir', 'Gaste recursos no botão Evoluir. Uma torre evolui, todas iguais a ela evoluem.', (cor) => [miniatura('torre', cor, 96), icone('evoluir', 60), miniatura('torre', cor, 130)]],
+  ['Mais nexus', 'Tomou uma bandeira? Erga outro nexus ali. Você só sai quando o último cair.', (cor) => [miniatura('nexo', cor, 150)]],
   ['Achados', 'Quebre caixotes, abra baús e use moitas e morros a seu favor.', (cor) => [miniatura('caixote', cor, 90), miniatura('bau', cor, 130), miniatura('moita', cor, 90)]],
 ];
 
